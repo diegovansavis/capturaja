@@ -94,7 +94,7 @@ namespace CapturaJa
                 string url = null;
                 string ver = null;
                 int code = 0;
-                UpdateChecker.Check(Program.AppVersion, (u, v, c) => { url = u; ver = v; code = c; });
+                UpdateChecker.Check(Program.AppVersionCode, (u, v, c) => { url = u; ver = v; code = c; });
                 if (url == null)
                 {
                     _checking = false;

@@ -7,7 +7,7 @@ namespace CapturaJa
     {
         public const string UpdateUrl = "https://capturaja.diegovansaviscabal.workers.dev/version.json";
 
-        public static void Check(string currentVersion, Action<string, string, int> onNew)
+        public static void Check(int currentVersionCode, Action<string, string, int> onNew)
         {
             try
             {
@@ -17,7 +17,7 @@ namespace CapturaJa
                     wc.Headers.Add("User-Agent", "CapturaJa");
                     string json = wc.DownloadString(UpdateUrl);
                     int newCode = ExtractInt(json, "versionCode");
-                    if (newCode > ParseVersion(currentVersion))
+                    if (newCode > currentVersionCode)
                     {
                         string url = ExtractString(json, "url");
                         string name = ExtractString(json, "versionName");
@@ -37,7 +37,13 @@ namespace CapturaJa
             if (i < 0) return 0;
             int c = json.IndexOf(':', i);
             if (c < 0) return 0;
-            string s = json.Substring(c + 1).TrimStart(' ', '\t');
+            int p = c + 1;
+            while (p < json.Length && (json[p] == ' ' || json[p] == '\t'))
+                p++;
+            int end = p;
+            while (end < json.Length && char.IsDigit(json[end]))
+                end++;
+            string s = json.Substring(p, end - p);
             int v = 0;
             int.TryParse(s, out v);
             return v;
