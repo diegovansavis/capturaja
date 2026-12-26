@@ -15,6 +15,6 @@ $startup = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup
 $lnk = Join-Path $startup "CapturaJá.lnk"
 if (Test-Path $lnk) { Remove-Item $lnk -Force }
 Remove-Item -Recurse -Force -Path $dest -ErrorAction SilentlyContinue
-$reg = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CapturaJa"
-Remove-Item -Path $reg -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CapturaJa" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CapturaJa" -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "CapturaJá removido. PrintScreen do Windows restaurado."
