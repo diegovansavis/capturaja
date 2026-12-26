@@ -1,0 +1,8 @@
+bin/
+obj/
+*.zip
+*.7z
+publish-out/
+Installer/Output/
+ffmpeg_tmp/
+CapturaJa.exe
