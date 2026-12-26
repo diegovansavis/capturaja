@@ -8,8 +8,8 @@ namespace CapturaJa;
 internal static class Program
 {
     public const string AppName = "CapturaJá";
-    public const string AppVersion = "2.0.0";
-    public const int AppVersionCode = 2000;
+    public const string AppVersion = "2.0.1";
+    public const int AppVersionCode = 2001;
     private const string MutexName = "CapturaJa_SingleInstance_2B7E4A1C";
 
     public static string DataDir { get; } = Path.Combine(

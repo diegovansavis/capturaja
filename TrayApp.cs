@@ -68,8 +68,15 @@ internal sealed class TrayApp : ApplicationContext
     {
         try
         {
-            using var f = new OptionsForm();
-            f.ShowDialog();
+            // Se já tem opções aberta (Print Screen apertado de novo), só traz pra frente.
+            foreach (Form open in Application.OpenForms)
+                if (open is OptionsForm existing)
+                {
+                    existing.Activate();
+                    return;
+                }
+            using var form = new OptionsForm();
+            form.ShowDialog();
         }
         catch (Exception ex)
         {
