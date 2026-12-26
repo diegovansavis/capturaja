@@ -6,7 +6,7 @@ namespace CapturaJa
 {
     static class Program
     {
-        public const string AppVersion = "1.1.1";
+        public const string AppVersion = "1.2.0";
         public static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CapturaJa", "log.txt");
 
         [STAThread]

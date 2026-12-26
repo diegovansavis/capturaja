@@ -24,7 +24,7 @@ try {
     Copy-Item "$PSScriptRoot\ffmpeg.exe" -Destination $dest -Force -ErrorAction SilentlyContinue
     Copy-Item "$PSScriptRoot\uninstall.ps1" -Destination $dest -Force -ErrorAction SilentlyContinue
     Copy-Item "$PSScriptRoot\version.json" -Destination $dest -Force -ErrorAction SilentlyContinue
-    $ver = "1.1.1"
+    $ver = "1.2.0"
     if (Test-Path "$PSScriptRoot\version.json") {
         try { $j = Get-Content "$PSScriptRoot\version.json" -Raw | ConvertFrom-Json; $ver = $j.versionName } catch { }
     }

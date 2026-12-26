@@ -18,4 +18,4 @@ App de captura de tela para Windows, leve, na bandeja do sistema.
 - Programas e Recursos ou LimpaApp fecham o app, restauram o PrintScreen original (ou removem se não existia) e apagam tudo.
 
 ## Versão
-1.1.0
+1.2.0
