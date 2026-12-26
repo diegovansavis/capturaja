@@ -1,4 +1,4 @@
-using System;
+ï»¿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -26,9 +26,9 @@ namespace CapturaJa
         public TrayContext()
         {
             _ui.CreateControl();
-            tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "CapturaJá", Visible = true };
+            tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "CapturaJ\u00E1", Visible = true };
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Abrir opções", null, (s, e) => ShowOptions());
+            menu.Items.Add("Abrir op\u00E7\u00F5es", null, (s, e) => ShowOptions());
             menu.Items.Add("Iniciar com Windows", null, (s, e) => AutoStart());
             menu.Items.Add("Sair", null, (s, e) => Exit());
             tray.ContextMenuStrip = menu;
@@ -36,7 +36,7 @@ namespace CapturaJa
             var f = new HotkeyForm(this);
             hwnd = f.Handle;
             bool r1 = RegisterHotKey(hwnd, HK_PRINT, 0, 0x2C);
-            tray.Text = "CapturaJá (PS: " + (r1 ? "ok" : "falhou") + ")";
+            tray.Text = "CapturaJ\u00E1 (PS: " + (r1 ? "ok" : "falhou") + ")";
             if (!r1) Program.Log("PrintScreen hotkey failed: " + Marshal.GetLastWin32Error());
             f.StartWinShiftS();
 
@@ -49,7 +49,7 @@ namespace CapturaJa
         public void ShowOptions()
         {
             try { new OptionsForm().Show(); }
-            catch (Exception ex) { Program.Log(ex.ToString()); MessageBox.Show("Erro ao abrir opções:\n" + ex.Message); }
+            catch (Exception ex) { Program.Log(ex.ToString()); MessageBox.Show("Erro ao abrir op\u00E7\u00F5es:\n" + ex.Message); }
         }
 
         public void CaptureAreaFromHotkey()
@@ -65,14 +65,14 @@ namespace CapturaJa
                 string startup = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
                 string exe = Process.GetCurrentProcess().MainModule?.FileName;
                 if (string.IsNullOrEmpty(exe)) return;
-                string lnk = Path.Combine(startup, "CapturaJá.lnk");
+                string lnk = Path.Combine(startup, "CapturaJ\u00E1.lnk");
                 if (File.Exists(lnk)) File.Delete(lnk);
                 dynamic wsh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
                 dynamic sc = wsh.CreateShortcut(lnk);
                 sc.TargetPath = exe;
                 sc.WorkingDirectory = Path.GetDirectoryName(exe);
                 sc.Save();
-                MessageBox.Show("Iniciar com Windows: atalho criado na Inicialização. Reinicie para aplicar.", "CapturaJá");
+                MessageBox.Show("Iniciar com Windows: atalho criado na Inicializa\u00E7\u00E3o. Reinicie para aplicar.", "CapturaJ\u00E1");
             }
             catch (Exception ex) { Program.Log(ex.ToString()); MessageBox.Show("Erro no auto-start:\n" + ex.Message); }
         }
