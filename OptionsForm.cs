@@ -2,6 +2,7 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace CapturaJa
@@ -53,9 +54,7 @@ namespace CapturaJa
                 var bounds = Screen.AllScreens.Aggregate(new Rectangle(), (a, s) => Rectangle.Union(a, s.Bounds));
                 var bmp = new Bitmap(bounds.Width, bounds.Height);
                 using (var g = Graphics.FromImage(bmp))
-                {
                     g.CopyFromScreen(bounds.X, bounds.Y, 0, 0, new Size(bounds.Width, bounds.Height));
-                }
                 FinishCapture(bmp);
             }
             catch (Exception ex) { Program.Log(ex.ToString()); MessageBox.Show("Erro na captura:\n" + ex.Message); }
@@ -68,6 +67,7 @@ namespace CapturaJa
                 var sel = new SelectionForm();
                 if (sel.ShowDialog() == DialogResult.OK)
                 {
+                    Thread.Sleep(250); // espera o overlay sumir antes de fotografar
                     var r = sel.SelectedRect;
                     if (r.Width <= 0 || r.Height <= 0) { MessageBox.Show("Área inválida."); return; }
                     var bmp = new Bitmap(r.Width, r.Height);
@@ -85,6 +85,7 @@ namespace CapturaJa
                 var picker = new WindowPicker();
                 if (picker.ShowDialog() == DialogResult.OK)
                 {
+                    Thread.Sleep(250);
                     var bmp = CaptureWindowRect(picker.WindowRect);
                     if (bmp != null) FinishCapture(bmp);
                 }
@@ -97,9 +98,7 @@ namespace CapturaJa
             if (rc.Width <= 0 || rc.Height <= 0) return null;
             var bmp = new Bitmap(rc.Width, rc.Height);
             using (var g = Graphics.FromImage(bmp))
-            {
                 g.CopyFromScreen(rc.Left, rc.Top, 0, 0, new Size(rc.Width, rc.Height));
-            }
             return bmp;
         }
 

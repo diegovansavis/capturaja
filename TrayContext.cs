@@ -11,7 +11,6 @@ namespace CapturaJa
     {
         private NotifyIcon tray;
         private IntPtr hwnd;
-        private const int WM_HOTKEY = 0x0312;
         private const int HK_PRINT = 1;
         private const int HK_WINS = 2;
 
@@ -20,12 +19,7 @@ namespace CapturaJa
 
         public TrayContext()
         {
-            tray = new NotifyIcon
-            {
-                Icon = SystemIcons.Application,
-                Text = "CapturaJá",
-                Visible = true
-            };
+            tray = new NotifyIcon { Icon = SystemIcons.Application, Text = "CapturaJá", Visible = true };
             var menu = new ContextMenuStrip();
             menu.Items.Add("Abrir opções", null, (s,e) => ShowOptions());
             menu.Items.Add("Iniciar com Windows", null, (s,e) => AutoStart());
@@ -37,6 +31,18 @@ namespace CapturaJa
             bool r1 = RegisterHotKey(hwnd, HK_PRINT, 0, 0x2C);
             bool r2 = RegisterHotKey(hwnd, HK_WINS, 0x000C, (uint)Keys.S);
             tray.Text = "CapturaJá (PS: " + (r1 ? "ok" : "falhou") + " + WS: " + (r2 ? "ok" : "falhou") + ")";
+            if (!r2) f.StartLowLevelHook();
+            // atualização automática
+            try
+            {
+                var checker = new System.Threading.Thread(() =>
+                {
+                    UpdateChecker.Check(Program.AppVersion, (u, j) => { new BlockUpdateForm(u).ShowDialog(); });
+                });
+                checker.IsBackground = true;
+                checker.Start();
+            }
+            catch (Exception ex) { Program.Log(ex.ToString()); }
         }
 
         public void ShowOptions()
@@ -52,12 +58,14 @@ namespace CapturaJa
                 string startup = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
                 string exe = Process.GetCurrentProcess().MainModule?.FileName;
                 if (string.IsNullOrEmpty(exe)) return;
-                if (File.Exists(Path.Combine(startup, "CapturaJa.lnk")))
-                {
-                    File.Delete(Path.Combine(startup, "CapturaJa.lnk"));
-                }
-                File.WriteAllText(Path.Combine(startup, "CapturaJa.txt"), "Início automático ativado: " + exe);
-                MessageBox.Show("Iniciar com Windows: o atalho fica na Inicialização. Reinicie para aplicar.", "CapturaJá");
+                string lnk = Path.Combine(startup, "CapturaJá.lnk");
+                if (File.Exists(lnk)) File.Delete(lnk);
+                dynamic wsh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                dynamic sc = wsh.CreateShortcut(lnk);
+                sc.TargetPath = exe;
+                sc.WorkingDirectory = Path.GetDirectoryName(exe);
+                sc.Save();
+                MessageBox.Show("Iniciar com Windows: atalho criado na Inicialização. Reinicie para aplicar.", "CapturaJá");
             }
             catch (Exception ex) { Program.Log(ex.ToString()); MessageBox.Show("Erro no auto-start:\n" + ex.Message); }
         }
@@ -74,6 +82,17 @@ namespace CapturaJa
     public class HotkeyForm : Form
     {
         private TrayContext ctx;
+        private const int WM_HOTKEY = 0x0312;
+        private IntPtr _hook;
+        private LowLevelKeyboardProc _proc;
+
+        [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hhk);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+        struct KBDLLHOOKSTRUCT { public uint vkCode; public uint scanCode; public uint flags; public uint time; public IntPtr dwExtraInfo; }
+        private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+
         public HotkeyForm(TrayContext c)
         {
             ctx = c;
@@ -82,14 +101,31 @@ namespace CapturaJa
             WindowState = FormWindowState.Minimized;
             Load += (s,e) => Hide();
         }
+
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == 0x0312)
-            {
-                int id = m.WParam.ToInt32();
-                ctx.ShowOptions();
-            }
+            if (m.Msg == WM_HOTKEY) ctx.ShowOptions();
             base.WndProc(ref m);
+        }
+
+        public void StartLowLevelHook()
+        {
+            _proc = LowLevelKeyboardCallback;
+            _hook = SetWindowsHookEx(13, _proc, IntPtr.Zero, 0);
+        }
+
+        private IntPtr LowLevelKeyboardCallback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode == 0 && (wParam == (IntPtr)0x0100 || wParam == (IntPtr)0x0101))
+            {
+                var kb = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
+                bool win = (Control.ModifierKeys & Keys.LWin) != 0 || (Control.ModifierKeys & Keys.RWin) != 0;
+                if (kb.vkCode == (uint)Keys.S && win && (Control.ModifierKeys & Keys.Shift) != 0)
+                {
+                    ctx.ShowOptions();
+                }
+            }
+            return CallNextHookEx(_hook, nCode, wParam, lParam);
         }
     }
 }

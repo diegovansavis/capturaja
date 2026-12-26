@@ -14,14 +14,19 @@ namespace CapturaJa
         public SelectionForm()
         {
             FormBorderStyle = FormBorderStyle.None;
-            WindowState = FormWindowState.Maximized;
             TopMost = true;
             BackColor = Color.Black;
-            Opacity = 0.3;
             Cursor = Cursors.Cross;
+            // cobre todos os monitores
+            var all = Screen.AllScreens.Aggregate(new Rectangle(), (a, s) => Rectangle.Union(a, s.Bounds));
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(all.X, all.Y);
+            Size = all.Size;
+            MinimumSize = all.Size;
+
             MouseDown += (s,e) => { if (e.Button == MouseButtons.Left) { start = e.Location; dragging = true; } };
             MouseMove += (s,e) => { if (dragging) { rect = new Rectangle(Math.Min(start.X,e.X), Math.Min(start.Y,e.Y), Math.Abs(start.X-e.X), Math.Abs(start.Y-e.Y)); Invalidate(); } };
-            MouseUp += (s,e) => { if (e.Button == MouseButtons.Left) { dragging = false; SelectedRect = rect; DialogResult = DialogResult.OK; Close(); } };
+            MouseUp += (s,e) => { if (e.Button == MouseButtons.Left) { dragging = false; if (rect.Width > 0 && rect.Height > 0) { SelectedRect = rect; DialogResult = DialogResult.OK; } else { DialogResult = DialogResult.Cancel; } Close(); } };
             KeyDown += (s,e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
         }
 
