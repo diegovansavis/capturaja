@@ -1,0 +1,5 @@
+*.cs text encoding=utf-8
+*.iss text encoding=utf-8
+*.ps1 text encoding=utf-8
+*.json text encoding=utf-8
+*.md text encoding=utf-8
