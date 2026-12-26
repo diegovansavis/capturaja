@@ -11,10 +11,10 @@ if (Test-Path $origFile) {
         Remove-ItemProperty -Path $key -Name "PrintScreenKeyForSnippingEnabled" -ErrorAction SilentlyContinue
     }
 }
-$lnk = Join-Path ([Environment]::GetFolderPath([Environment]::SpecialFolder.Startup)) "CapturaJá.lnk"
+$startup = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup"
+$lnk = Join-Path $startup "CapturaJá.lnk"
 if (Test-Path $lnk) { Remove-Item $lnk -Force }
 Remove-Item -Recurse -Force -Path $dest -ErrorAction SilentlyContinue
 $reg = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CapturaJa"
 Remove-Item -Path $reg -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "CapturaJá removido. PrintScreen do Windows restaurado."
-
