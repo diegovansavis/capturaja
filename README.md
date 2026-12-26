@@ -3,8 +3,8 @@
 App de captura de tela para Windows, leve, na bandeja do sistema.
 
 ## Instalação
-1. Extraia o zip.
-2. Execute install.ps1 como administrador (instala, inicia e cria atalho na Inicialização).
+1. Baixe e execute o `CapturaJa-Setup-1.2.0.exe` (instalador de um clique).
+2. O instalador instala, cria o atalho na Inicialização e inicia o app.
 3. Reinicie para aplicar o PrintScreen.
 
 ## Uso
