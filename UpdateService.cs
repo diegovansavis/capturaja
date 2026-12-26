@@ -22,8 +22,10 @@ public static class UpdateService
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8C4E1A2B-9D3F-4E5A-B7C6-1D2E3F4A5B6C}_is1";
     private const string AppId = "{8C4E1A2B-9D3F-4E5A-B7C6-1D2E3F4A5B6C}";
 
-    public static Version CurrentVersion { get; } =
-        Version.Parse(Program.AppVersion);
+    private static Version Normalize(Version v) =>
+        new(v.Major, v.Minor, Math.Max(v.Build, 0), Math.Max(v.Revision, 0));
+
+    public static Version CurrentVersion { get; } = Normalize(Version.Parse(Program.AppVersion));
 
     private static bool TryParseTag(string tag, out Version version)
     {
@@ -32,7 +34,7 @@ public static class UpdateService
         int dash = t.IndexOfAny(new[] { '-', '+' });
         if (dash >= 0) t = t[..dash];
         if (!Version.TryParse(t, out var v)) return false;
-        version = new Version(v.Major, v.Minor, Math.Max(v.Build, 0), Math.Max(v.Revision, 0));
+        version = Normalize(v);
         return true;
     }
 
