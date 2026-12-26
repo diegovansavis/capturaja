@@ -1,6 +1,6 @@
 #define MyAppName "CapturaJá"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.2.0"
+  #define MyAppVersion "1.2.1"
 #endif
 #define MyAppPublisher "CapturaJá"
 #define MyAppExeName "CapturaJa.exe"
@@ -20,6 +20,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir=Installer\Output
 OutputBaseFilename=CapturaJa-Setup-{#MyAppVersion}
+SetupIconFile=Assets/icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
 Compression=lzma2/max
