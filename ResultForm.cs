@@ -11,10 +11,6 @@ namespace CapturaJa;
 /// </summary>
 internal sealed class ResultForm : Form
 {
-    private static readonly Color Bg = Color.FromArgb(24, 30, 46);
-    private static readonly Color BtnBg = Color.FromArgb(45, 54, 78);
-    private static readonly Color Gold = Color.FromArgb(245, 190, 60);
-
     private readonly Bitmap _image;
     private readonly PictureBox _preview;
     private readonly Label _status;
@@ -24,13 +20,14 @@ internal sealed class ResultForm : Form
     {
         _image = image;
         Text = Program.AppName;
+        Icon = Program.AppIcon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Bg;
+        BackColor = UiTheme.Bg;
         ForeColor = Color.White;
 
         // Tamanho proporcional à tela, mantendo a imagem inteira visível.
@@ -56,23 +53,23 @@ internal sealed class ResultForm : Form
         {
             Text = "",
             Font = new Font("Segoe UI", 9f),
-            ForeColor = Color.FromArgb(150, 160, 190),
+            ForeColor = UiTheme.TextDim,
             AutoSize = true,
             Location = new Point(16, ph + 22)
         };
         Controls.Add(_status);
 
         int y = ph + 52;
-        var copy = MakeButton("Copiar", 16, y, BtnBg);
+        var copy = MakeButton("Copiar", 16, y, UiTheme.BtnBg);
         copy.Click += (_, _) => CopyToClipboard();
         Controls.Add(copy);
 
-        _saveBtn = MakeButton("Salvar imagem", 16 + 150, y, Gold);
-        _saveBtn.ForeColor = Color.FromArgb(20, 20, 20);
+        _saveBtn = MakeButton("Salvar imagem", 16 + 150, y, UiTheme.Gold);
+        _saveBtn.ForeColor = UiTheme.TextDark;
         _saveBtn.Click += (_, _) => SaveImage();
         Controls.Add(_saveBtn);
 
-        var close = MakeButton("Fechar", ClientSize.Width - 16 - 110, y, BtnBg);
+        var close = MakeButton("Fechar", ClientSize.Width - 16 - 110, y, UiTheme.BtnBg);
         close.Click += (_, _) => Close();
         Controls.Add(close);
 
@@ -81,20 +78,15 @@ internal sealed class ResultForm : Form
 
     private Button MakeButton(string text, int x, int y, Color back)
     {
-        var b = new Button
+        return new RoundButton
         {
             Text = text,
             Location = new Point(x, y),
-            Size = new Size(134, 44),
-            FlatStyle = FlatStyle.Flat,
+            Size = new Size(134, 46),
             BackColor = back,
             ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 10.5f),
-            Cursor = Cursors.Hand
+            Font = new Font("Segoe UI Semibold", 10.5f)
         };
-        b.FlatAppearance.BorderSize = 0;
-        b.FlatAppearance.MouseOverBackColor = ControlPaint.Light(back, 0.12f);
-        return b;
     }
 
     private void CopyToClipboard(bool silent = false)

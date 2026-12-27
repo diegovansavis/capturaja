@@ -19,7 +19,10 @@ Feito em C# (.NET 10, WinForms).
   com "Atualizar agora" — sem "Depois" — baixa, confere SHA-256 e instala
   por cima em silêncio.
 - **Log de erros** discreto em `%APPDATA%\CapturaJa\log.txt`, sem dados
-  pessoais. Menu da bandeja tem "Abrir log".
+  pessoais. Menu da bandeja tem **"Abrir log"** e **"Copiar log"** (copia
+  tudo com um clique para mandar pra corrigir).
+- Visual executivo: botões pílula grandes, cartões arredondados e ícone em
+  todas as janelas.
 - Instala **sem administrador** (pasta do usuário) e **inicia com o Windows**.
 
 ## Instalação
@@ -47,4 +50,4 @@ não existir.
 
 ## Versão
 
-2.0.2
+2.0.3

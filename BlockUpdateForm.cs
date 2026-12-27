@@ -14,9 +14,6 @@ namespace CapturaJa;
 /// </summary>
 internal sealed class BlockUpdateForm : Form
 {
-    private static readonly Color Bg = Color.FromArgb(20, 24, 34);
-    private static readonly Color Gold = Color.FromArgb(245, 190, 60);
-
     private readonly UpdateInfo _info;
     private readonly Button _btn;
     private readonly Label _lbl;
@@ -27,6 +24,7 @@ internal sealed class BlockUpdateForm : Form
     {
         _info = info;
         Text = "Atualização disponível";
+        Icon = Program.AppIcon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -34,7 +32,7 @@ internal sealed class BlockUpdateForm : Form
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Bg;
+        BackColor = UiTheme.BgDeep;
         ForeColor = Color.White;
         ClientSize = new Size(460, 260);
 
@@ -43,8 +41,10 @@ internal sealed class BlockUpdateForm : Form
             Text = $"Chegou a versão {info.Version.Major}.{info.Version.Minor}.{info.Version.Build} do CapturaJá.\nAtualize para continuar usando.",
             Font = new Font("Segoe UI Semibold", 11.5f),
             ForeColor = Color.White,
-            Location = new Point(24, 22),
-            MaximumSize = new Size(412, 0)
+            AutoSize = false,
+            TextAlign = ContentAlignment.TopLeft,
+            Location = new Point(24, 20),
+            Size = new Size(412, 72)
         };
         Controls.Add(_lbl);
 
@@ -57,19 +57,15 @@ internal sealed class BlockUpdateForm : Form
         };
         Controls.Add(_bar);
 
-        _btn = new Button
+        _btn = new RoundButton
         {
             Text = "Atualizar agora",
             Location = new Point(24, 140),
             Size = new Size(412, 58),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Gold,
-            ForeColor = Color.FromArgb(20, 20, 20),
-            Font = new Font("Segoe UI Semibold", 15f),
-            Cursor = Cursors.Hand
+            BackColor = UiTheme.Gold,
+            ForeColor = UiTheme.TextDark,
+            Font = new Font("Segoe UI Semibold", 15f)
         };
-        _btn.FlatAppearance.BorderSize = 0;
-        _btn.FlatAppearance.MouseOverBackColor = ControlPaint.Light(Gold, 0.1f);
         _btn.Click += async (_, _) => await UpdateAsync();
         Controls.Add(_btn);
     }

@@ -25,7 +25,7 @@ internal sealed class TrayApp : ApplicationContext
         _marshal.CreateControl();
         _tray = new NotifyIcon
         {
-            Icon = LoadIcon(),
+            Icon = Program.AppIcon,
             Text = "CapturaJá",
             Visible = true
         };
@@ -36,6 +36,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Abrir capturas", null, (_, _) => OpenFolder(Program.PicturesDir));
         menu.Items.Add("Abrir log", null, (_, _) => OpenLog());
+        menu.Items.Add("Copiar log", null, (_, _) => CopyLog());
         menu.Items.Add("Verificar atualização", null, (_, _) => CheckUpdate(true));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Sair", null, (_, _) => Exit());
@@ -169,6 +170,16 @@ internal sealed class TrayApp : ApplicationContext
         catch (Exception ex) { Program.Log("Erro ao abrir log: " + ex.Message); }
     }
 
+    private void CopyLog()
+    {
+        try
+        {
+            Clipboard.SetText(Program.ReadLog());
+            Notify("Log copiado. Cole onde precisar.");
+        }
+        catch (Exception ex) { Program.Log("Erro ao copiar log: " + ex.Message); }
+    }
+
     private void Exit()
     {
         try
@@ -182,25 +193,6 @@ internal sealed class TrayApp : ApplicationContext
         {
             Application.Exit();
         }
-    }
-
-    private static Icon LoadIcon()
-    {
-        // 1) arquivo app.ico ao lado do exe (instalador copia)
-        try
-        {
-            var local = Path.Combine(AppContext.BaseDirectory, "app.ico");
-            if (File.Exists(local)) return new Icon(local);
-        }
-        catch { }
-        // 2) recurso embutido
-        try
-        {
-            using var s = typeof(Program).Assembly.GetManifestResourceStream("CapturaJa.app.ico");
-            if (s != null) return new Icon(s);
-        }
-        catch { }
-        return SystemIcons.Application;
     }
 
     protected override void Dispose(bool disposing)

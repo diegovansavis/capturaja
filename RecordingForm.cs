@@ -12,10 +12,6 @@ namespace CapturaJa;
 /// </summary>
 internal sealed class RecordingForm : Form
 {
-    private static readonly Color Bg = Color.FromArgb(24, 30, 46);
-    private static readonly Color BtnBg = Color.FromArgb(45, 54, 78);
-    private static readonly Color Red = Color.FromArgb(214, 69, 69);
-
     private readonly ComboBox _monitors = new();
     private readonly Button _startBtn;
     private readonly Button _stopBtn;
@@ -30,13 +26,14 @@ internal sealed class RecordingForm : Form
     public RecordingForm()
     {
         Text = "Gravar tela";
+        Icon = Program.AppIcon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Bg;
+        BackColor = UiTheme.Bg;
         ForeColor = Color.White;
         ClientSize = new Size(400, 220);
 
@@ -71,7 +68,7 @@ internal sealed class RecordingForm : Form
         _monitors.Location = new Point(90, 54);
         _monitors.Size = new Size(290, 26);
         _monitors.DropDownStyle = ComboBoxStyle.DropDownList;
-        _monitors.BackColor = BtnBg;
+        _monitors.BackColor = UiTheme.BtnBg;
         _monitors.ForeColor = Color.White;
         _monitors.FlatStyle = FlatStyle.Flat;
         Controls.Add(_monitors);
@@ -87,11 +84,11 @@ internal sealed class RecordingForm : Form
         };
         Controls.Add(_info);
 
-        _startBtn = MakeButton("Começar gravação", 20, 150, BtnBg, Color.White);
+        _startBtn = MakeButton("Começar gravação", 20, 150, UiTheme.BtnBg, Color.White);
         _startBtn.Click += (_, _) => Start();
         Controls.Add(_startBtn);
 
-        _stopBtn = MakeButton("Parar", 220, 150, Red, Color.White);
+        _stopBtn = MakeButton("Parar", 220, 150, UiTheme.Red, Color.White);
         _stopBtn.Enabled = false;
         _stopBtn.Click += (_, _) => Stop();
         Controls.Add(_stopBtn);
@@ -117,20 +114,15 @@ internal sealed class RecordingForm : Form
 
     private static Button MakeButton(string text, int x, int y, Color back, Color fore)
     {
-        var b = new Button
+        return new RoundButton
         {
             Text = text,
             Location = new Point(x, y),
             Size = new Size(160, 46),
-            FlatStyle = FlatStyle.Flat,
             BackColor = back,
             ForeColor = fore,
-            Font = new Font("Segoe UI Semibold", 11f),
-            Cursor = Cursors.Hand
+            Font = new Font("Segoe UI Semibold", 11f)
         };
-        b.FlatAppearance.BorderSize = 0;
-        b.FlatAppearance.MouseOverBackColor = ControlPaint.Light(back, 0.12f);
-        return b;
     }
 
     private Screen SelectedScreen()
@@ -264,7 +256,8 @@ internal sealed class RecordingForm : Form
             FormBorderStyle = FormBorderStyle.FixedDialog,
             StartPosition = FormStartPosition.CenterScreen,
             TopMost = true,
-            BackColor = Bg,
+            Icon = Program.AppIcon,
+            BackColor = UiTheme.Bg,
             ForeColor = Color.White,
             ClientSize = new Size(460, 215)
         };
@@ -276,24 +269,24 @@ internal sealed class RecordingForm : Form
             Location = new Point(20, 18),
             MaximumSize = new Size(420, 0)
         });
-        var open = MakeButton("Abrir vídeo", 20, 100, BtnBg, Color.White);
-        open.Size = new Size(200, 44);
+        var open = MakeButton("Abrir vídeo", 20, 100, UiTheme.BtnBg, Color.White);
+        open.Size = new Size(200, 46);
         open.Click += (_, _) =>
         {
             try { Process.Start(new ProcessStartInfo(_outPath!) { UseShellExecute = true }); }
             catch (Exception ex) { Program.Log("Erro ao abrir vídeo: " + ex.Message); }
         };
         f.Controls.Add(open);
-        var folder = MakeButton("Abrir pasta", 230, 100, BtnBg, Color.White);
-        folder.Size = new Size(200, 44);
+        var folder = MakeButton("Abrir pasta", 230, 100, UiTheme.BtnBg, Color.White);
+        folder.Size = new Size(200, 46);
         folder.Click += (_, _) =>
         {
             try { Process.Start(new ProcessStartInfo(Program.VideosDir) { UseShellExecute = true }); }
             catch { }
         };
         f.Controls.Add(folder);
-        var done = MakeButton("Fechar", 20, 152, BtnBg, Color.White);
-        done.Size = new Size(410, 44);
+        var done = MakeButton("Fechar", 20, 152, UiTheme.BtnBg, Color.White);
+        done.Size = new Size(410, 46);
         done.Click += (_, _) => f.Close();
         f.Controls.Add(done);
         f.ShowDialog(this);
