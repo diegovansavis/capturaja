@@ -19,6 +19,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly HotkeyHook _hook;
     private readonly System.Windows.Forms.Timer _updateTimer;
     private readonly System.Windows.Forms.Timer _pendingTimer;
+    private readonly System.Windows.Forms.Timer _startTimer;
     private readonly System.Windows.Forms.Control _marshal = new();
     private bool _updateRunning;
     private bool _updateDialogOpen;
@@ -26,7 +27,9 @@ internal sealed class TrayApp : ApplicationContext
 
     public TrayApp()
     {
-        _marshal.CreateControl();
+        // Força a criação do handle deste controle na thread da UI,
+        // para o BeginInvoke funcionar quando o Task.Run terminar.
+        _ = _marshal.Handle;
         _tray = new NotifyIcon
         {
             Icon = Program.AppIcon,
@@ -67,9 +70,14 @@ internal sealed class TrayApp : ApplicationContext
         _pendingTimer.Start();
 
         // Primeira verificação de atualização pouco depois de abrir.
-        var start = new System.Windows.Forms.Timer { Interval = 8000 };
-        start.Tick += (_, _) => { start.Stop(); start.Dispose(); CheckUpdate(false); };
-        start.Start();
+        // Fica em campo: se fosse variável local, o GC podia coletar o timer antes do primeiro tick.
+        _startTimer = new System.Windows.Forms.Timer { Interval = 6000 };
+        _startTimer.Tick += (_, _) =>
+        {
+            _startTimer.Stop();
+            CheckUpdate(false);
+        };
+        _startTimer.Start();
     }
 
     public void ShowOptions()
@@ -224,6 +232,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             _updateTimer?.Stop();
             _pendingTimer?.Stop();
+            _startTimer?.Stop();
             _hook?.Dispose();
             _tray.Visible = false;
             _tray.Dispose();
@@ -240,6 +249,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             _updateTimer?.Dispose();
             _pendingTimer?.Dispose();
+            _startTimer?.Dispose();
             _hook?.Dispose();
             _marshal?.Dispose();
             _tray?.Dispose();
