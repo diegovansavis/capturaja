@@ -8,10 +8,12 @@ namespace CapturaJa;
 
 /// <summary>
 /// Gravação de tela via ffmpeg (gdigrab → H.264/mp4).
-/// Primeiro escolhe o monitor, depois grava até apertar Parar.
+/// Escolhe o monitor, grava até apertar Parar e mostra o cartão de concluído.
 /// </summary>
-internal sealed class RecordingForm : Form
+internal sealed class RecordingForm : CardForm
 {
+    private const int MarginX = 24;
+    private const int ContentW = 412;
     private readonly ComboBox _monitors = new();
     private readonly Button _startBtn;
     private readonly Button _stopBtn;
@@ -25,37 +27,15 @@ internal sealed class RecordingForm : Form
 
     public RecordingForm()
     {
-        Text = "Gravar tela";
+        Text = "Gravar tela - " + Program.AppName;
         Icon = Program.AppIcon;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        ShowInTaskbar = false;
-        TopMost = true;
-        StartPosition = FormStartPosition.CenterScreen;
-        BackColor = UiTheme.Bg;
-        ForeColor = Color.White;
-        ClientSize = new Size(400, 220);
+        CornerRadius = 22;
+        ClientSize = new Size(460, 272);
 
-        var title = new Label
-        {
-            Text = "Gravar tela",
-            Font = new Font("Segoe UI Semibold", 14f),
-            ForeColor = Color.White,
-            AutoSize = true,
-            Location = new Point(20, 16)
-        };
-        Controls.Add(title);
+        var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+        Location = new Point(wa.X + (wa.Width - Width) / 2, wa.Y + (wa.Height - Height) / 2);
 
-        var lbl = new Label
-        {
-            Text = "Monitor:",
-            Font = new Font("Segoe UI", 10f),
-            ForeColor = Color.FromArgb(180, 190, 210),
-            AutoSize = true,
-            Location = new Point(20, 60)
-        };
-        Controls.Add(lbl);
+        UiTheme.AddCardHeader(this, "Gravar tela", "Vídeo MP4 (H.264) salvo em Vídeos\\CapturaJa", Close);
 
         int i = 0;
         foreach (var s in Screen.AllScreens)
@@ -65,63 +45,70 @@ internal sealed class RecordingForm : Form
             if (primary) _monitors.SelectedIndex = _monitors.Items.Count - 1;
         }
         if (_monitors.SelectedIndex < 0 && _monitors.Items.Count > 0) _monitors.SelectedIndex = 0;
-        _monitors.Location = new Point(90, 54);
-        _monitors.Size = new Size(290, 26);
+        _monitors.Location = new Point(MarginX, 82);
+        _monitors.Size = new Size(ContentW, 32);
+        _monitors.Font = new Font("Segoe UI", 10f);
         _monitors.DropDownStyle = ComboBoxStyle.DropDownList;
-        _monitors.BackColor = UiTheme.BtnBg;
+        _monitors.DrawMode = DrawMode.OwnerDrawFixed;
+        _monitors.ItemHeight = 24;
+        _monitors.IntegralHeight = false;
+        _monitors.DropDownHeight = 220;
+        _monitors.BackColor = Color.FromArgb(34, 42, 62);
         _monitors.ForeColor = Color.White;
         _monitors.FlatStyle = FlatStyle.Flat;
+        _monitors.DrawItem += (_, e) =>
+        {
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            using var b = new SolidBrush(selected ? UiTheme.Mix(UiTheme.BtnBg, UiTheme.Gold, 0.28f) : Color.FromArgb(34, 42, 62));
+            e.Graphics.FillRectangle(b, e.Bounds);
+            if (e.Index >= 0)
+            {
+                TextRenderer.DrawText(e.Graphics, _monitors.Items[e.Index]?.ToString() ?? "",
+                    _monitors.Font, new Rectangle(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height),
+                    Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            }
+        };
         Controls.Add(_monitors);
 
         _info = new Label
         {
-            Text = "O vídeo MP4 fica salvo em:\n" + Program.VideosDir,
-            Font = new Font("Segoe UI", 9f),
-            ForeColor = Color.FromArgb(150, 160, 190),
-            AutoSize = true,
-            Location = new Point(20, 96),
-            MaximumSize = new Size(360, 0)
+            Text = "Pronto para gravar.",
+            Font = new Font("Segoe UI", 10f),
+            ForeColor = UiTheme.TextDim,
+            AutoSize = false,
+            Location = new Point(MarginX, 128),
+            Size = new Size(ContentW, 48),
+            BackColor = Color.Transparent
         };
         Controls.Add(_info);
 
-        _startBtn = MakeButton("Começar gravação", 20, 150, UiTheme.BtnBg, Color.White);
+        _startBtn = UiTheme.PillButton("Começar gravação", PillIcon.Record, new Rectangle(24, 194, 268, 54),
+            UiTheme.Gold, UiTheme.TextDark, centerContent: true);
         _startBtn.Click += (_, _) => Start();
         Controls.Add(_startBtn);
 
-        _stopBtn = MakeButton("Parar", 220, 150, UiTheme.Red, Color.White);
+        _stopBtn = UiTheme.PillButton("Parar", PillIcon.Stop, new Rectangle(304, 194, 132, 54),
+            UiTheme.Red, Color.White, centerContent: true);
         _stopBtn.Enabled = false;
         _stopBtn.Click += (_, _) => Stop();
         Controls.Add(_stopBtn);
 
         _clock.Tick += (_, _) =>
         {
-            if (_recording)
-                _info.Text = "Gravando... " + (DateTime.Now - _started).ToString(@"mm\:ss") +
-                    "\n" + Program.VideosDir;
+            if (_recording) UpdateRecordingStatus();
         };
 
         FormClosing += (_, e) =>
         {
             if (_recording)
             {
-                var r = MessageBox.Show("A gravação está em andamento.\nParar e salvar o vídeo?",
+                var r = MessageBox.Show(this, "A gravação está em andamento.\nParar e salvar o vídeo?",
                     Program.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-                if (r == DialogResult.No) { e.Cancel = true; return; }
+                if (r != DialogResult.Yes) { e.Cancel = true; return; }
+                e.Cancel = true;
                 Stop();
+                if (!IsDisposed) Close();
             }
-        };
-    }
-
-    private static Button MakeButton(string text, int x, int y, Color back, Color fore)
-    {
-        return new RoundButton
-        {
-            Text = text,
-            Location = new Point(x, y),
-            Size = new Size(160, 46),
-            BackColor = back,
-            ForeColor = fore,
-            Font = new Font("Segoe UI Semibold", 11f)
         };
     }
 
@@ -129,8 +116,13 @@ internal sealed class RecordingForm : Form
     {
         var all = Screen.AllScreens;
         var idx = Math.Clamp(_monitors.SelectedIndex, 0, all.Length - 1);
-        // Ordena igual à enumeração do combo (mesma ordem de Screen.AllScreens)
         return all[idx];
+    }
+
+    private void UpdateRecordingStatus()
+    {
+        _info.Text = "● Gravando... " + (DateTime.Now - _started).ToString(@"mm\:ss") +
+            "\nO vídeo será salvo em Vídeos\\CapturaJa";
     }
 
     private void Start()
@@ -138,7 +130,7 @@ internal sealed class RecordingForm : Form
         var ff = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
         if (!File.Exists(ff))
         {
-            Program.Log("ffmpeg.exe não encontrado em " + ff);
+            Program.LogError("ffmpeg.exe não encontrado em " + ff);
             MessageBox.Show("O gravador (ffmpeg.exe) não foi encontrado junto ao programa.\nReinstale o CapturaJá.", Program.AppName);
             return;
         }
@@ -172,19 +164,25 @@ internal sealed class RecordingForm : Form
             };
             _ffmpeg.ErrorDataReceived += (_, e) =>
             {
-                if (!string.IsNullOrWhiteSpace(e.Data)) Program.Log("ffmpeg: " + e.Data);
+                if (!string.IsNullOrWhiteSpace(e.Data)) Program.LogError("ffmpeg: " + e.Data);
             };
             _ffmpeg.Exited += (_, _) =>
             {
-                if (_recording)
+                if (!_recording) return;
+                try
+                {
                     BeginInvoke(new Action(() =>
                     {
+                        if (!_recording) return;
                         _recording = false;
                         _clock.Stop();
+                        Cleanup();
                         FinishUi();
-                        Program.Log("ffmpeg encerrou sozinho durante a gravação.");
-                        MessageBox.Show("A gravação parou sozinha.\nVeja o log para detalhes.", Program.AppName);
+                        Program.LogError("ffmpeg encerrou sozinho durante a gravação.");
+                        MessageBox.Show(this, "A gravação parou sozinha.\nVeja o log para detalhes.", Program.AppName);
                     }));
+                }
+                catch { }
             };
             _ffmpeg.Start();
             _ffmpeg.BeginErrorReadLine();
@@ -194,14 +192,17 @@ internal sealed class RecordingForm : Form
             _monitors.Enabled = false;
             _startBtn.Enabled = false;
             _stopBtn.Enabled = true;
+            _info.Font = new Font("Segoe UI Semibold", 11.5f);
+            _info.ForeColor = Color.FromArgb(255, 118, 118);
+            UpdateRecordingStatus();
             _clock.Start();
-            Program.Log("Gravação iniciada: " + _outPath);
         }
         catch (Exception ex)
         {
-            Program.Log("Falha ao iniciar gravação: " + ex);
+            Program.LogError("Falha ao iniciar gravação", ex);
             MessageBox.Show("Não consegui iniciar a gravação:\n" + ex.Message, Program.AppName);
             Cleanup();
+            FinishUi();
         }
     }
 
@@ -210,6 +211,9 @@ internal sealed class RecordingForm : Form
         if (!_recording) return;
         _recording = false;
         _clock.Stop();
+        _info.Font = new Font("Segoe UI", 10f);
+        _info.ForeColor = UiTheme.TextDim;
+        _info.Text = "Finalizando o vídeo...";
         try
         {
             // 'q' faz o ffmpeg finalizar o mp4 direito (moov atom).
@@ -221,7 +225,7 @@ internal sealed class RecordingForm : Form
                 _ffmpeg.WaitForExit(3000);
             }
         }
-        catch (Exception ex) { Program.Log("Falha ao parar ffmpeg: " + ex.Message); }
+        catch (Exception ex) { Program.LogError("Falha ao parar ffmpeg", ex); }
         Cleanup();
         FinishUi();
         ShowSaved();
@@ -237,58 +241,77 @@ internal sealed class RecordingForm : Form
 
     private void FinishUi()
     {
+        if (IsDisposed) return;
         _monitors.Enabled = true;
         _startBtn.Enabled = true;
         _stopBtn.Enabled = false;
-        _info.Text = "O vídeo MP4 fica salvo em:\n" + Program.VideosDir;
+        _info.Font = new Font("Segoe UI", 10f);
+        _info.ForeColor = UiTheme.TextDim;
+        _info.Text = "Pronto para gravar.";
     }
 
     private void ShowSaved()
     {
         if (_outPath == null || !File.Exists(_outPath) || new FileInfo(_outPath).Length < 1000)
         {
+            Program.LogError("Gravação terminou sem arquivo de vídeo válido: " + (_outPath ?? "(sem caminho)"));
             MessageBox.Show("Nenhum vídeo foi salvo.", Program.AppName);
             return;
         }
-        var f = new Form
+        using var f = new CardForm
         {
-            Text = "Gravação concluída",
-            FormBorderStyle = FormBorderStyle.FixedDialog,
-            StartPosition = FormStartPosition.CenterScreen,
-            TopMost = true,
+            Text = "Gravação concluída - " + Program.AppName,
             Icon = Program.AppIcon,
-            BackColor = UiTheme.Bg,
-            ForeColor = Color.White,
-            ClientSize = new Size(460, 215)
+            CornerRadius = 22,
+            ClientSize = new Size(500, 232)
         };
+        var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+        f.Location = new Point(wa.X + (wa.Width - 500) / 2, wa.Y + (wa.Height - 232) / 2);
+        UiTheme.AddCardHeader(f, "Gravação concluída", "Seu vídeo MP4 foi salvo", () => f.Close());
+
         f.Controls.Add(new Label
         {
-            Text = "Vídeo salvo em:\n" + _outPath,
-            Font = new Font("Segoe UI", 10f),
-            ForeColor = Color.White,
-            Location = new Point(20, 18),
-            MaximumSize = new Size(420, 0)
+            Text = "Arquivo salvo em:\n" + _outPath,
+            Font = new Font("Segoe UI", 9.5f),
+            ForeColor = UiTheme.TextDim,
+            Location = new Point(24, 82),
+            Size = new Size(452, 44),
+            BackColor = Color.Transparent
         });
-        var open = MakeButton("Abrir vídeo", 20, 100, UiTheme.BtnBg, Color.White);
-        open.Size = new Size(200, 46);
+
+        const int btnY = 140;
+        const int btnH = 50;
+        const int gap = 10;
+        int wOpen = 184, wFolder = 148, wClose = 452 - 184 - 148 - gap * 2;
+        var open = UiTheme.PillButton("Abrir vídeo", PillIcon.Play, new Rectangle(24, btnY, wOpen, btnH),
+            UiTheme.Gold, UiTheme.TextDark, centerContent: true, fontSize: 10.5f);
         open.Click += (_, _) =>
         {
-            try { Process.Start(new ProcessStartInfo(_outPath!) { UseShellExecute = true }); }
-            catch (Exception ex) { Program.Log("Erro ao abrir vídeo: " + ex.Message); }
+            try { Process.Start(new ProcessStartInfo(_outPath) { UseShellExecute = true }); }
+            catch (Exception ex) { Program.LogError("Erro ao abrir vídeo", ex); }
         };
         f.Controls.Add(open);
-        var folder = MakeButton("Abrir pasta", 230, 100, UiTheme.BtnBg, Color.White);
-        folder.Size = new Size(200, 46);
+
+        var folder = UiTheme.PillButton("Abrir pasta", PillIcon.Folder, new Rectangle(24 + wOpen + gap, btnY, wFolder, btnH),
+            UiTheme.BtnBg, Color.White, centerContent: true, fontSize: 10.5f);
         folder.Click += (_, _) =>
         {
             try { Process.Start(new ProcessStartInfo(Program.VideosDir) { UseShellExecute = true }); }
-            catch { }
+            catch (Exception ex) { Program.LogError("Erro ao abrir pasta de vídeos", ex); }
         };
         f.Controls.Add(folder);
-        var done = MakeButton("Fechar", 20, 152, UiTheme.BtnBg, Color.White);
-        done.Size = new Size(410, 46);
+
+        var done = UiTheme.PillButton("Fechar", PillIcon.Close, new Rectangle(24 + wOpen + gap + wFolder + gap, btnY, wClose, btnH),
+            UiTheme.BtnBg, Color.White, centerContent: true, fontSize: 10.5f);
         done.Click += (_, _) => f.Close();
         f.Controls.Add(done);
+
         f.ShowDialog(this);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.Escape) { Close(); return true; }
+        return base.ProcessCmdKey(ref msg, keyData);
     }
 }

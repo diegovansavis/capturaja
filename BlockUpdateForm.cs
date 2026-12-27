@@ -1,6 +1,4 @@
 using System;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
@@ -9,112 +7,104 @@ using System.Windows.Forms;
 namespace CapturaJa;
 
 /// <summary>
-/// Tela de bloqueio de atualização: sem "Depois", só "Atualizar agora".
-/// Enquanto não atualizar, o app não libera o uso.
+/// Atualização automática silenciosa: baixa e instala sozinho, sem clique,
+/// mostra só o progresso e reabre o app no fim. Não tem botão "Depois".
 /// </summary>
-internal sealed class BlockUpdateForm : Form
+internal sealed class BlockUpdateForm : CardForm
 {
     private readonly UpdateInfo _info;
-    private readonly Button _btn;
-    private readonly Label _lbl;
-    private readonly ProgressBar _bar;
+    private readonly PillProgress _bar = new();
+    private readonly Label _status;
+    private readonly RoundButton _retry;
     private bool _working;
 
     public BlockUpdateForm(UpdateInfo info)
     {
         _info = info;
-        Text = "Atualização disponível";
+        Text = "Atualizando o CapturaJá";
         Icon = Program.AppIcon;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        ControlBox = false;
-        ShowInTaskbar = false;
+        CornerRadius = 22;
+        ForceActivate = false; // não roubar o foco de quem está digitando
+        ClientSize = new Size(480, 232);
+
+        var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+        Location = new Point(wa.X + (wa.Width - Width) / 2, wa.Y + (wa.Height - Height) / 2);
         TopMost = true;
-        StartPosition = FormStartPosition.CenterScreen;
-        BackColor = UiTheme.BgDeep;
-        ForeColor = Color.White;
-        ClientSize = new Size(460, 260);
 
-        _lbl = new Label
-        {
-            Text = $"Chegou a versão {info.Version.Major}.{info.Version.Minor}.{info.Version.Build} do CapturaJá.\nAtualize para continuar usando.",
-            Font = new Font("Segoe UI Semibold", 11.5f),
-            ForeColor = Color.White,
-            AutoSize = false,
-            TextAlign = ContentAlignment.TopLeft,
-            Location = new Point(24, 20),
-            Size = new Size(412, 72)
-        };
-        Controls.Add(_lbl);
+        string ver = $"{info.Version.Major}.{info.Version.Minor}.{info.Version.Build}";
+        UiTheme.AddCardHeader(this, "Atualizando o CapturaJá",
+            $"Versão {ver} — baixa e instala sozinho, sem precisar fazer nada", null);
 
-        _bar = new ProgressBar
-        {
-            Location = new Point(24, 96),
-            Size = new Size(412, 10),
-            Style = ProgressBarStyle.Continuous,
-            Visible = false
-        };
+        _bar.Location = new Point(24, 88);
+        _bar.Size = new Size(432, 12);
+        _bar.BackColor = UiTheme.Bg;
         Controls.Add(_bar);
 
-        _btn = new RoundButton
+        _status = new Label
         {
-            Text = "Atualizar agora",
-            Location = new Point(24, 140),
-            Size = new Size(412, 58),
-            BackColor = UiTheme.Gold,
-            ForeColor = UiTheme.TextDark,
-            Font = new Font("Segoe UI Semibold", 15f)
+            Text = "Preparando atualização...",
+            Font = new Font("Segoe UI", 9.5f),
+            ForeColor = UiTheme.TextDim,
+            AutoSize = false,
+            Location = new Point(24, 112),
+            Size = new Size(432, 40),
+            BackColor = Color.Transparent
         };
-        _btn.Click += async (_, _) => await UpdateAsync();
-        Controls.Add(_btn);
+        Controls.Add(_status);
+
+        _retry = UiTheme.PillButton("Tentar de novo", PillIcon.None, new Rectangle(24, 162, 432, 48),
+            UiTheme.Gold, UiTheme.TextDark, centerContent: true);
+        _retry.Visible = false;
+        _retry.Click += async (_, _) => await RunUpdate();
+        Controls.Add(_retry);
+
+        Shown += async (_, _) => await RunUpdate();
     }
 
-    private async Task UpdateAsync()
+    private async Task RunUpdate()
     {
         if (_working) return;
         _working = true;
-        _btn.Enabled = false;
-        _btn.Text = "Baixando atualização...";
-        _bar.Visible = true;
-        string? setup = null;
+        _retry.Visible = false;
+        _status.ForeColor = UiTheme.TextDim;
+        _status.Text = "Baixando atualização...";
+        _bar.Value = 0;
+        // Marca a tentativa já no começo: se falhar, a verificação automática não fica repetindo em loop.
+        string triedKey = UpdateService.CurrentVersionText + "->" + _info.Tag;
+        UpdateService.MarkTried(triedKey);
         try
         {
             var progress = new Progress<(long Done, long Total)>(p =>
             {
-                if (p.Total > 0)
-                {
-                    int pct = (int)Math.Min(100, p.Done * 100 / p.Total);
-                    _bar.Value = Math.Min(100, pct);
-                    _btn.Text = $"Baixando... {pct}%";
-                }
+                long total = p.Total > 0 ? p.Total : _info.Size;
+                int pct = total > 0 ? (int)Math.Clamp(p.Done * 100 / total, 0, 100) : 0;
+                _bar.Value = pct;
+                _status.Text = $"Baixando... {p.Done / 1048576} MB de {Math.Max(total, p.Done) / 1048576} MB ({pct}%)";
             });
-            setup = await UpdateService.DownloadAsync(_info, progress);
-            _btn.Text = "Instalando...";
-            Program.Log("Atualização baixada: " + setup);
+            string setup = await UpdateService.DownloadAsync(_info, progress);
+            _bar.Value = 100;
+            _status.Text = "Instalando e reabrindo o app...";
             UpdateService.LaunchSilentInstall(setup);
-            Program.Log("Atualizador agendado; app será fechado e reaberto.");
-            // O instalador fecha este processo; se por algum motivo não fechar, sai mesmo assim.
+            await Task.Delay(500);
             Application.Exit();
             Environment.Exit(0);
         }
         catch (Exception ex)
         {
-            Program.Log("Falha na atualização: " + ex);
-            _lbl.Text = "Não consegui atualizar:\n" + ex.Message + "\n\nVerifique a internet e tente de novo.";
-            _btn.Text = "Tentar de novo";
-            _btn.Enabled = true;
-            _bar.Visible = false;
+            Program.LogError("Falha na atualização", ex);
+            _status.ForeColor = Color.FromArgb(255, 130, 130);
+            _status.Text = "Não consegui atualizar: " + ex.Message;
+            _retry.Visible = true;
             _working = false;
         }
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        // Só fecha quando a atualização já foi disparada (_working fica true até o Exit).
-        if (!_working && e.CloseReason == CloseReason.UserClosing)
+        // Enquanto baixa/instala não fecha; se falhou, deixa fechar e tentar depois.
+        if (_working && e.CloseReason == CloseReason.UserClosing)
         {
-            e.Cancel = true; // sem "Depois": bloqueia mesmo
+            e.Cancel = true;
             return;
         }
         base.OnFormClosing(e);

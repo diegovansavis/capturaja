@@ -7,22 +7,28 @@ Feito em C# (.NET 10, WinForms).
 
 - **Print Screen** e **Win+Shift+S** abrem as opções do CapturaJá no lugar
   das do Windows (o atalho do Windows volta sozinho ao desinstalar).
+- **Janela de opções** em cartão arredondado com botão **X**, ícones em cada
+  ação e fechamento por Esc, X ou clique fora.
 - Opções: **área** (arrastar, todos os monitores), **janela** (clicar na
-  janela, com destaque dourado) e **tela inteira**.
+  janela, com destaque dourado e tamanho) e **tela inteira**.
 - Depois de capturar: imagem já vai para a área de transferência e abre a
-  janela com **Copiar**, **Salvar imagem** (PNG/JPEG) e **Fechar**.
+  janela com **Copiar**, **Salvar imagem** (PNG/JPEG) e **Fechar**; o cartão
+  se ajusta ao tamanho da tela para os botões ficarem sempre inteiros.
 - **Gravar tela**: escolhe o monitor e grava MP4 (H.264) com ffmpeg,
-  botão Parar finaliza o arquivo certinho. Vídeos em `Vídeos\CapturaJa`.
+  botão Parar finaliza o arquivo certinho e mostra o cartão de concluído
+  (*Abrir vídeo*, *Abrir pasta*, *Fechar*). Vídeos em `Vídeos\CapturaJa`.
 - Ícone próprio no programa, no instalador e nos atalhos.
-- **Atualização automática**: confere releases do GitHub sozinho
-  (a cada 15 min, ao clicar na bandeja e ao abrir). Versão nova bloqueia
-  com "Atualizar agora" — sem "Depois" — baixa, confere SHA-256 e instala
-  por cima em silêncio.
-- **Log de erros** discreto em `%APPDATA%\CapturaJa\log.txt`, sem dados
-  pessoais. Menu da bandeja tem **"Abrir log"** e **"Copiar log"** (copia
-  tudo com um clique para mandar pra corrigir).
-- Visual executivo: botões pílula grandes, cartões arredondados e ícone em
-  todas as janelas.
+- **Atualização automática silenciosa**: confere releases do GitHub sozinho
+  (ao abrir, a cada 15 min e ao clicar na bandeja). Versão nova baixa,
+  instala e reabre o app sozinho, só mostrando o progresso — sem botão
+  "Depois". Se falhar, aparece "Tentar de novo" e o app não repete a
+  tentativa em loop por 6 horas. Se a API do GitHub estiver limitada,
+  usa o caminho público de releases.
+- **Log só de erros** discreto em `%APPDATA%\CapturaJa\log.txt`, sem dados
+  pessoais; uso normal não escreve nada. Menu da bandeja tem **"Abrir log"**
+  e **"Copiar log"** (copia tudo com um clique para mandar pra corrigir).
+- Visual executivo: botões pílula grandes, cartões arredondados, ícones
+  vetoriais e ícone do app em todas as janelas.
 - Instala **sem administrador** (pasta do usuário) e **inicia com o Windows**.
 
 ## Instalação
@@ -35,7 +41,7 @@ Feito em C# (.NET 10, WinForms).
 
 Por **Configurações → Aplicativos** (ou LimpaApp): o desinstalador fecha o
 app, **restaura o Print Screen original do Windows** (inclusive se a opção
-de recorte estava ligada ou ausente) e remove tudo — programa, ícone da
+de recorte estava ligada ou ausente) e remove tudo - programa, ícone da
 inicialização e entrada de Programas e Recursos.
 
 ## Desenvolvimento
@@ -50,4 +56,4 @@ não existir.
 
 ## Versão
 
-2.0.3
+2.1.0

@@ -1,6 +1,6 @@
-#define MyAppName "CapturaJá"
+﻿#define MyAppName "CapturaJá"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.3"
+  #define MyAppVersion "2.1.0"
 #endif
 #define MyAppPublisher "CapturaJá"
 #define MyAppExeName "CapturaJa.exe"

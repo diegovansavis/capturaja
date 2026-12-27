@@ -27,6 +27,37 @@ public static class UpdateService
 
     public static Version CurrentVersion { get; } = Normalize(Version.Parse(Program.AppVersion));
 
+    public static string CurrentVersionText =>
+        $"{CurrentVersion.Major}.{CurrentVersion.Minor}.{CurrentVersion.Build}";
+
+    // Evita repetir a mesma tentativa de atualização quando o download/instalação falha.
+    private static readonly string MarkerPath = Path.Combine(Program.DataDir, "update-tried.txt");
+    private static readonly TimeSpan RetryWindow = TimeSpan.FromHours(6);
+
+    public static bool WasTriedRecently(string key)
+    {
+        try
+        {
+            string[] parts = File.ReadAllText(MarkerPath).Trim().Split('|');
+            return parts.Length == 2 && parts[0] == key
+                && DateTime.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var when)
+                && DateTime.UtcNow - when.ToUniversalTime() < RetryWindow;
+        }
+        catch { return false; }
+    }
+
+    public static void MarkTried(string key)
+    {
+        try
+        {
+            Directory.CreateDirectory(Program.DataDir);
+            File.WriteAllText(MarkerPath,
+                key + "|" + DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        catch { }
+    }
+
     private static bool TryParseTag(string tag, out Version version)
     {
         version = new Version(0, 0, 0, 0);
@@ -46,42 +77,95 @@ public static class UpdateService
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("CapturaJa-Updater");
-            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-            string json = await http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases/latest", ct);
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            if (root.TryGetProperty("draft", out var draft) && draft.GetBoolean()) return null;
-            if (root.TryGetProperty("prerelease", out var pre) && pre.GetBoolean()) return null;
-            string tag = root.TryGetProperty("tag_name", out var tg) ? tg.GetString() ?? "" : "";
-            if (!TryParseTag(tag, out var ver) || !IsNewer(ver)) return null;
-            if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
 
-            string wantName = $"CapturaJa-Setup-{ver.Major}.{ver.Minor}.{ver.Build}.exe";
-            JsonElement? best = null;
-            foreach (var a in assets.EnumerateArray())
+            // Caminho principal: API do GitHub (traz tamanho e SHA256 do asset).
+            try
             {
-                string name = a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                if (!name.StartsWith("CapturaJa-Setup-", StringComparison.OrdinalIgnoreCase)
-                    || !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
-                if (string.Equals(name, wantName, StringComparison.OrdinalIgnoreCase)) { best = a; break; }
-                best ??= a;
+                http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+                return await CheckViaApiAsync(http, ct);
             }
-            if (best == null) return null;
-            var asset = best.Value;
-            string url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() ?? "" : "";
-            string name2 = asset.TryGetProperty("name", out var n2) ? n2.GetString() ?? "" : "";
-            if (url.Length == 0 || name2.Length == 0) return null;
-            long size = asset.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var s) ? s : 0;
-            string? digest = asset.TryGetProperty("digest", out var dg) && dg.ValueKind == JsonValueKind.String ? dg.GetString() : null;
-            string? sha = digest != null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
-                ? digest["sha256:".Length..] : null;
-            return new UpdateInfo(ver, tag, name2, url, size, sha);
+            catch (HttpRequestException)
+            {
+                // API bloqueada/limitada (403) ou sem internet: tenta o caminho público.
+            }
+
+            http.DefaultRequestHeaders.Accept.Clear();
+            return await CheckViaRedirectAsync(http, ct);
+        }
+        catch (HttpRequestException)
+        {
+            // Sem internet, repo sem release ou limite do GitHub não é erro do app.
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            return null; // tempo esgotado na consulta silenciosa
         }
         catch (Exception ex)
         {
-            Program.Log("Verificação de atualização falhou: " + ex.Message);
+            Program.LogError("Verificação de atualização falhou", ex);
             return null;
         }
+    }
+
+    private static async Task<UpdateInfo?> CheckViaApiAsync(HttpClient http, CancellationToken ct)
+    {
+        string json = await http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases/latest", ct);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (root.TryGetProperty("draft", out var draft) && draft.GetBoolean()) return null;
+        if (root.TryGetProperty("prerelease", out var pre) && pre.GetBoolean()) return null;
+        string tag = root.TryGetProperty("tag_name", out var tg) ? tg.GetString() ?? "" : "";
+        if (!TryParseTag(tag, out var ver) || !IsNewer(ver)) return null;
+        if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
+
+        string wantName = $"CapturaJa-Setup-{ver.Major}.{ver.Minor}.{ver.Build}.exe";
+        JsonElement? best = null;
+        foreach (var a in assets.EnumerateArray())
+        {
+            string name = a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+            if (!name.StartsWith("CapturaJa-Setup-", StringComparison.OrdinalIgnoreCase)
+                || !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(name, wantName, StringComparison.OrdinalIgnoreCase)) { best = a; break; }
+            best ??= a;
+        }
+        if (best == null) return null;
+        var asset = best.Value;
+        string url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() ?? "" : "";
+        string name2 = asset.TryGetProperty("name", out var n2) ? n2.GetString() ?? "" : "";
+        if (url.Length == 0 || name2.Length == 0) return null;
+        long size = asset.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var s) ? s : 0;
+        string? digest = asset.TryGetProperty("digest", out var dg) && dg.ValueKind == JsonValueKind.String ? dg.GetString() : null;
+        string? sha = digest != null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
+            ? digest["sha256:".Length..] : null;
+        return new UpdateInfo(ver, tag, name2, url, size, sha);
+    }
+
+    /// <summary>
+    /// Caminho alternativo sem a API (não sofre limite de requisições do GitHub):
+    /// descobre a última versão pelo redirecionamento de /releases/latest.
+    /// </summary>
+    private static async Task<UpdateInfo?> CheckViaRedirectAsync(HttpClient http, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{Repo}/releases/latest");
+        using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!resp.IsSuccessStatusCode) return null;
+        var finalUri = resp.RequestMessage?.RequestUri;
+        string path = finalUri?.AbsolutePath ?? "";
+        const string marker = "/releases/tag/";
+        int idx = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return null; // não há release publicada
+        string tag = Uri.UnescapeDataString(path[(idx + marker.Length)..].Trim('/'));
+        if (!TryParseTag(tag, out var ver) || !IsNewer(ver)) return null;
+
+        string wantName = $"CapturaJa-Setup-{ver.Major}.{ver.Minor}.{ver.Build}.exe";
+        string url = $"https://github.com/{Repo}/releases/download/{Uri.EscapeDataString(tag)}/{wantName}";
+        using var head = new HttpRequestMessage(HttpMethod.Head, url);
+        using var headResp = await http.SendAsync(head, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!headResp.IsSuccessStatusCode) return null;
+
+        long size = headResp.Content.Headers.ContentLength ?? 0;
+        return new UpdateInfo(ver, tag, wantName, url, size, null);
     }
 
     public static async Task<string> DownloadAsync(UpdateInfo info,

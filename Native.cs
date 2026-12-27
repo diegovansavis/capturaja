@@ -80,5 +80,40 @@ internal static class Native
         public int Height => Bottom - Top;
     }
 
+    [DllImport("user32.dll")]
+    public static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    /// <summary>Garante que o cartão venha para a frente e receba teclado (Esc, atalhos).</summary>
+    public static void ForceForeground(System.Windows.Forms.Form f)
+    {
+        try
+        {
+            if (!f.Visible) return;
+            var fg = GetForegroundWindow();
+            if (fg == f.Handle) return;
+            uint tidFg = GetWindowThreadProcessId(fg, out _);
+            uint tidCur = GetCurrentThreadId();
+            bool attached = false;
+            if (tidFg != 0 && tidFg != tidCur) attached = AttachThreadInput(tidCur, tidFg, true);
+            f.Activate();
+            SetForegroundWindow(f.Handle);
+            f.BringToFront();
+            if (attached) AttachThreadInput(tidCur, tidFg, false);
+        }
+        catch { }
+    }
+
     public static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 }

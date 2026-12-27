@@ -9,84 +9,84 @@ namespace CapturaJa;
 /// Janela de resultado da captura: pré-visualização + Copiar / Salvar / Fechar.
 /// A imagem já vai copiada para a área de transferência ao abrir.
 /// </summary>
-internal sealed class ResultForm : Form
+internal sealed class ResultForm : CardForm
 {
+    private const int MarginX = 24;
     private readonly Bitmap _image;
     private readonly PictureBox _preview;
     private readonly Label _status;
-    private Button? _saveBtn;
 
     public ResultForm(Bitmap image)
     {
         _image = image;
-        Text = Program.AppName;
+        Text = "Captura pronta - " + Program.AppName;
         Icon = Program.AppIcon;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        ShowInTaskbar = false;
-        TopMost = true;
-        StartPosition = FormStartPosition.CenterScreen;
-        BackColor = UiTheme.Bg;
-        ForeColor = Color.White;
+        CornerRadius = 22;
 
         // Tamanho proporcional à tela, mantendo a imagem inteira visível.
         var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-        int maxW = Math.Min(wa.Width - 60, 980);
-        int maxH = Math.Min(wa.Height - 160, 640);
+        int maxW = Math.Max(472, Math.Min(wa.Width - 160, 900));
+        int maxH = Math.Max(160, Math.Min(wa.Height - 330, 520));
         double scale = Math.Min(1.0, Math.Min((double)maxW / image.Width, (double)maxH / image.Height));
-        int pw = Math.Max(80, (int)(image.Width * scale));
-        int ph = Math.Max(60, (int)(image.Height * scale));
-        ClientSize = new Size(Math.Max(pw, 360) + 24, ph + 130);
+        int pw = Math.Max(40, (int)(image.Width * scale));
+        int ph = Math.Max(30, (int)(image.Height * scale));
+        int contentW = Math.Min(maxW, Math.Max(pw, 472));
+        int clientW = contentW + MarginX * 2;
+
+        const int top = 82;
+        int statusY = top + ph + 12;
+        int btnY = statusY + 32;
+        const int btnH = 50;
+        int clientH = btnY + btnH + 24;
+        ClientSize = new Size(clientW, clientH);
+        Location = new Point(wa.X + (wa.Width - clientW) / 2, wa.Y + (wa.Height - clientH) / 2);
+
+        UiTheme.AddCardHeader(this, "Captura pronta", "Revise, copie ou salve a imagem", Close);
 
         _preview = new PictureBox
         {
             Image = image,
             SizeMode = PictureBoxSizeMode.Zoom,
-            Location = new Point(12, 12),
+            Location = new Point((clientW - pw) / 2, top),
             Size = new Size(pw, ph),
-            BackColor = Color.FromArgb(12, 14, 20)
+            BackColor = Color.FromArgb(12, 14, 20),
+            Region = new Region(UiTheme.RoundedRect(new Rectangle(0, 0, pw, ph), 10))
         };
         Controls.Add(_preview);
 
         _status = new Label
         {
-            Text = "",
-            Font = new Font("Segoe UI", 9f),
+            Text = "Imagem copiada para a área de transferência.",
+            Font = new Font("Segoe UI", 9.5f),
             ForeColor = UiTheme.TextDim,
-            AutoSize = true,
-            Location = new Point(16, ph + 22)
+            AutoSize = false,
+            AutoEllipsis = true,
+            Location = new Point(MarginX, statusY),
+            Size = new Size(contentW, 22),
+            TextAlign = ContentAlignment.MiddleLeft
         };
         Controls.Add(_status);
 
-        int y = ph + 52;
-        var copy = MakeButton("Copiar", 16, y, UiTheme.BtnBg);
+        int usable = contentW - 24;
+        int wSmall = (int)Math.Round(usable * 0.28);
+        int wSave = usable - wSmall * 2;
+
+        var copy = UiTheme.PillButton("Copiar", PillIcon.Copy,
+            new Rectangle(MarginX, btnY, wSmall, btnH), UiTheme.BtnBg, Color.White, centerContent: true);
         copy.Click += (_, _) => CopyToClipboard();
         Controls.Add(copy);
 
-        _saveBtn = MakeButton("Salvar imagem", 16 + 150, y, UiTheme.Gold);
-        _saveBtn.ForeColor = UiTheme.TextDark;
-        _saveBtn.Click += (_, _) => SaveImage();
-        Controls.Add(_saveBtn);
+        var save = UiTheme.PillButton("Salvar imagem", PillIcon.Save,
+            new Rectangle(MarginX + wSmall + 12, btnY, wSave, btnH), UiTheme.Gold, UiTheme.TextDark, centerContent: true);
+        save.Click += (_, _) => SaveImage();
+        Controls.Add(save);
 
-        var close = MakeButton("Fechar", ClientSize.Width - 16 - 110, y, UiTheme.BtnBg);
+        var close = UiTheme.PillButton("Fechar", PillIcon.Close,
+            new Rectangle(MarginX + wSmall + 12 + wSave + 12, btnY, wSmall, btnH), UiTheme.BtnBg, Color.White, centerContent: true);
         close.Click += (_, _) => Close();
         Controls.Add(close);
 
         Shown += (_, _) => CopyToClipboard(silent: true);
-    }
-
-    private Button MakeButton(string text, int x, int y, Color back)
-    {
-        return new RoundButton
-        {
-            Text = text,
-            Location = new Point(x, y),
-            Size = new Size(134, 46),
-            BackColor = back,
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI Semibold", 10.5f)
-        };
     }
 
     private void CopyToClipboard(bool silent = false)
@@ -98,7 +98,7 @@ internal sealed class ResultForm : Form
         }
         catch (Exception ex)
         {
-            Program.Log("Falha ao copiar imagem: " + ex.Message);
+            Program.LogError("Falha ao copiar imagem", ex);
             _status.Text = "Não consegui copiar.";
         }
     }
@@ -124,11 +124,10 @@ internal sealed class ResultForm : Form
                 : System.Drawing.Imaging.ImageFormat.Png;
             _image.Save(dlg.FileName, format);
             _status.Text = "Salvo em " + dlg.FileName;
-            Program.Log("Imagem salva: " + dlg.FileName);
         }
         catch (Exception ex)
         {
-            Program.Log("Falha ao salvar imagem: " + ex);
+            Program.LogError("Falha ao salvar imagem", ex);
             _status.Text = "Falha ao salvar: " + ex.Message;
         }
     }

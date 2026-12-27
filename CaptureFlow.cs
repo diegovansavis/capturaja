@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -22,7 +22,7 @@ internal static class CaptureFlow
             var bmp = Capture(r);
             if (bmp != null) ShowResult(bmp);
         }
-        catch (Exception ex) { Program.Log("Erro na captura por área: " + ex); }
+        catch (Exception ex) { Program.LogError("Erro na captura por área", ex); }
     }
 
     public static async void CaptureWindow()
@@ -39,7 +39,7 @@ internal static class CaptureFlow
             var bmp = Capture(r);
             if (bmp != null) ShowResult(bmp);
         }
-        catch (Exception ex) { Program.Log("Erro na captura de janela: " + ex); }
+        catch (Exception ex) { Program.LogError("Erro na captura de janela", ex); }
     }
 
     public static void CaptureFull()
@@ -63,7 +63,7 @@ internal static class CaptureFlow
         }
         catch (Exception ex)
         {
-            Program.Log("Falha ao capturar tela: " + ex);
+            Program.LogError("Falha ao capturar tela", ex);
             MessageBox.Show("Não consegui capturar a tela.\n" + ex.Message, Program.AppName);
             return null;
         }
@@ -78,7 +78,7 @@ internal static class CaptureFlow
         }
         catch (Exception ex)
         {
-            Program.Log("Falha ao mostrar resultado: " + ex);
+            Program.LogError("Falha ao mostrar resultado", ex);
             MessageBox.Show("Imagem capturada, mas a janela de resultado falhou:\n" + ex.Message, Program.AppName);
         }
         finally

@@ -10,15 +10,19 @@ using System.Windows.Forms;
 namespace CapturaJa;
 
 /// <summary>
-/// Ícone da bandeja + menu + interceptação global de Print Screen e Win+Shift+S.
+/// Ícone da bandeja + menu + interceptação global de Print Screen e Win+Shift+S
+/// + atualização automática silenciosa (sem interromper captura/gravação em andamento).
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
     private readonly NotifyIcon _tray;
     private readonly HotkeyHook _hook;
     private readonly System.Windows.Forms.Timer _updateTimer;
+    private readonly System.Windows.Forms.Timer _pendingTimer;
     private readonly System.Windows.Forms.Control _marshal = new();
     private bool _updateRunning;
+    private bool _updateDialogOpen;
+    private UpdateInfo? _pendingUpdate;
 
     public TrayApp()
     {
@@ -57,12 +61,15 @@ internal sealed class TrayApp : ApplicationContext
         _updateTimer.Tick += (_, _) => CheckUpdate(false);
         _updateTimer.Start();
 
+        // Atualização pendente espera a captura/gravação em andamento terminar.
+        _pendingTimer = new System.Windows.Forms.Timer { Interval = 3000 };
+        _pendingTimer.Tick += (_, _) => ProcessPendingUpdate();
+        _pendingTimer.Start();
+
         // Primeira verificação de atualização pouco depois de abrir.
         var start = new System.Windows.Forms.Timer { Interval = 8000 };
         start.Tick += (_, _) => { start.Stop(); start.Dispose(); CheckUpdate(false); };
         start.Start();
-
-        Program.Log("CapturaJá " + Program.AppVersion + " iniciado.");
     }
 
     public void ShowOptions()
@@ -81,7 +88,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         catch (Exception ex)
         {
-            Program.Log("Erro ao abrir opções: " + ex);
+            Program.LogError("Erro ao abrir opções", ex);
             MessageBox.Show("Erro ao abrir as opções:\n" + ex.Message, Program.AppName);
         }
     }
@@ -95,7 +102,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         catch (Exception ex)
         {
-            Program.Log("Erro ao abrir gravação: " + ex);
+            Program.LogError("Erro ao abrir gravação", ex);
             MessageBox.Show("Erro ao abrir a gravação:\n" + ex.Message, Program.AppName);
         }
     }
@@ -103,12 +110,12 @@ internal sealed class TrayApp : ApplicationContext
     private void OnCaptureHotkey()
     {
         try { ShowOptions(); }
-        catch (Exception ex) { Program.Log("Erro no atalho de captura: " + ex); }
+        catch (Exception ex) { Program.LogError("Erro no atalho de captura", ex); }
     }
 
     internal void CheckUpdate(bool manual)
     {
-        if (_updateRunning) return;
+        if (_updateRunning || _updateDialogOpen) return;
         _updateRunning = true;
         Task.Run(async () =>
         {
@@ -121,21 +128,52 @@ internal sealed class TrayApp : ApplicationContext
                         Notify("CapturaJá está atualizado (" + Program.AppVersion + ").");
                     return;
                 }
+                // Instalação que falhou não repete em loop pela verificação automática.
+                if (!manual && UpdateService.WasTriedRecently(UpdateService.CurrentVersionText + "->" + info.Tag))
+                    return;
                 ShowOnUi(() =>
                 {
-                    using var f = new BlockUpdateForm(info);
-                    f.ShowDialog();
+                    _pendingUpdate = info;
+                    ProcessPendingUpdate();
                 });
             }
             catch (Exception ex)
             {
-                Program.Log("Falha ao verificar atualização: " + ex.Message);
+                Program.LogError("Falha ao verificar atualização", ex);
             }
             finally
             {
                 _updateRunning = false;
             }
         });
+    }
+
+    /// <summary>
+    /// Mostra a atualização só quando não tem captura/gravação aberta na frente.
+    /// </summary>
+    private void ProcessPendingUpdate()
+    {
+        if (_updateDialogOpen || _pendingUpdate == null) return;
+        foreach (Form open in Application.OpenForms)
+        {
+            if (open.Visible && open is not BlockUpdateForm) return;
+        }
+        var info = _pendingUpdate;
+        _pendingUpdate = null;
+        _updateDialogOpen = true;
+        try
+        {
+            using var f = new BlockUpdateForm(info);
+            f.ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            Program.LogError("Falha ao abrir atualização", ex);
+        }
+        finally
+        {
+            _updateDialogOpen = false;
+        }
     }
 
     private void ShowOnUi(Action action)
@@ -157,17 +195,17 @@ internal sealed class TrayApp : ApplicationContext
             Directory.CreateDirectory(path);
             Process.Start(new ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = true });
         }
-        catch (Exception ex) { Program.Log("Erro ao abrir pasta: " + ex.Message); }
+        catch (Exception ex) { Program.LogError("Erro ao abrir pasta", ex); }
     }
 
     private void OpenLog()
     {
         try
         {
-            if (!File.Exists(Program.LogPath)) File.WriteAllText(Program.LogPath, "");
+            if (!File.Exists(Program.LogPath)) File.WriteAllText(Program.LogPath, Program.ReadLog() + Environment.NewLine);
             Process.Start(new ProcessStartInfo(Program.LogPath) { UseShellExecute = true });
         }
-        catch (Exception ex) { Program.Log("Erro ao abrir log: " + ex.Message); }
+        catch (Exception ex) { Program.LogError("Erro ao abrir log", ex); }
     }
 
     private void CopyLog()
@@ -175,9 +213,9 @@ internal sealed class TrayApp : ApplicationContext
         try
         {
             Clipboard.SetText(Program.ReadLog());
-            Notify("Log copiado. Cole onde precisar.");
+            Notify("Log de erros copiado. Cole onde precisar.");
         }
-        catch (Exception ex) { Program.Log("Erro ao copiar log: " + ex.Message); }
+        catch (Exception ex) { Program.LogError("Erro ao copiar log", ex); }
     }
 
     private void Exit()
@@ -185,6 +223,7 @@ internal sealed class TrayApp : ApplicationContext
         try
         {
             _updateTimer?.Stop();
+            _pendingTimer?.Stop();
             _hook?.Dispose();
             _tray.Visible = false;
             _tray.Dispose();
@@ -200,6 +239,7 @@ internal sealed class TrayApp : ApplicationContext
         if (disposing)
         {
             _updateTimer?.Dispose();
+            _pendingTimer?.Dispose();
             _hook?.Dispose();
             _marshal?.Dispose();
             _tray?.Dispose();
@@ -232,9 +272,7 @@ internal sealed class HotkeyHook : IDisposable
         _proc = Callback;
         _hook = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, _proc, IntPtr.Zero, 0);
         if (_hook == IntPtr.Zero)
-            Program.Log("Falha ao instalar hook de teclado: " + Marshal.GetLastWin32Error());
-        else
-            Program.Log("Hook de teclado instalado (PrintScreen e Win+Shift+S).");
+            Program.LogError("Falha ao instalar hook de teclado: " + Marshal.GetLastWin32Error());
     }
 
     private IntPtr Callback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -294,7 +332,7 @@ internal sealed class HotkeyHook : IDisposable
             }
             catch (Exception ex)
             {
-                Program.Log("Erro no hook de teclado: " + ex.Message);
+                Program.LogError("Erro no hook de teclado", ex);
             }
         }
         return Native.CallNextHookEx(_hook, nCode, wParam, lParam);
@@ -306,7 +344,7 @@ internal sealed class HotkeyHook : IDisposable
         _ui.BeginInvoke((Action)(() =>
         {
             try { _onCapture(); }
-            catch (Exception ex) { Program.Log("Erro ao disparar captura: " + ex); }
+            catch (Exception ex) { Program.LogError("Erro ao disparar captura", ex); }
         }), null);
     }
 

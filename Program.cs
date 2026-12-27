@@ -9,8 +9,8 @@ namespace CapturaJa;
 internal static class Program
 {
     public const string AppName = "CapturaJá";
-    public const string AppVersion = "2.0.3";
-    public const int AppVersionCode = 2003;
+    public const string AppVersion = "2.1.0";
+    public const int AppVersionCode = 2100;
     private const string MutexName = "CapturaJa_SingleInstance_2B7E4A1C";
 
     private static Icon? _appIcon;
@@ -43,7 +43,7 @@ internal static class Program
             Directory.CreateDirectory(PicturesDir);
             Directory.CreateDirectory(VideosDir);
             AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-                Log("ERRO FATAL: " + e.ExceptionObject);
+                LogError("ERRO FATAL: " + e.ExceptionObject);
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -51,7 +51,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            Log("ERRO FATAL na inicialização: " + ex);
+            LogError("ERRO FATAL na inicialização", ex);
             MessageBox.Show("Erro ao iniciar o CapturaJá:\n" + ex.Message, AppName,
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
@@ -89,9 +89,9 @@ internal static class Program
     {
         try
         {
-            if (!File.Exists(LogPath)) return "(log vazio)";
+            if (!File.Exists(LogPath)) return "(sem erros registrados)";
             var text = File.ReadAllText(LogPath);
-            return text.Length == 0 ? "(log vazio)" : text;
+            return string.IsNullOrWhiteSpace(text) ? "(sem erros registrados)" : text;
         }
         catch (Exception ex)
         {
@@ -99,11 +99,13 @@ internal static class Program
         }
     }
 
-    public static void Log(string message)
+    /// <summary>Log só de erros: uso normal do app não escreve nada aqui.</summary>
+    public static void LogError(string message)
     {
         try
         {
             var path = LogPath;
+            Directory.CreateDirectory(DataDir);
             // Mantém o log pequeno: acima de ~512 KB, renomeia o antigo.
             var fi = new FileInfo(path);
             if (fi.Exists && fi.Length > 512 * 1024)
@@ -117,4 +119,7 @@ internal static class Program
         }
         catch { }
     }
+
+    public static void LogError(string context, Exception ex)
+        => LogError(context + ": " + ex);
 }
