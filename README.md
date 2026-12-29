@@ -56,4 +56,4 @@ não existir.
 
 ## Versão
 
-2.1.0
+2.2.0

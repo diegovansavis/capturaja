@@ -1,10 +1,10 @@
-## CapturaJá 2.1.0
+## CapturaJá 2.2.0
 
-- **Janela de opções nova** — cartão arredondado com botão **X** no canto, ícones em cada ação (área, janela, tela inteira e gravar), e fechamento por **Esc**, pelo **X** ou **clique fora**. Print Screen e Win+Shift+S abrem ela na hora, já em primeiro plano.
-- **Captura revisada** — área, janela e tela inteira com destaque dourado, tamanho em tempo real e dica em pílula (com botão X no véu). A janela de resultado ajusta o tamanho à tela e os botões **Copiar**, **Salvar imagem** e **Fechar** ficam sempre inteiros.
-- **Gravação de tela revisada** — escolha do monitor, cronômetro, botão **Parar** e cartão de **Gravação concluída** com *Abrir vídeo*, *Abrir pasta* e *Fechar*. MP4 H.264 validado (1920×1080, 30 fps).
-- **Atualização automática silenciosa** — quando sai versão nova, o app baixa, instala e reabre sozinho, mostrando só o progresso, sem botão "Depois". Se a instalação falhar, aparece **Tentar de novo** e o app não fica tentando em loop pelas próximas 6 horas.
-- **Verificação de atualização mais confiável** — se a API do GitHub estiver limitada (erro 403), busca a última versão pelo caminho público, sem travar nem encher o log.
-- **Log só de erros** — uso normal não escreve nada no log; sem registros repetidos de verificação de atualização. Log copiável pelo menu da bandeja.
+- **Gravar tela com resolução, fps e qualidade** — 720p (padrão, recomendado) ou 1080p; 30 fps (padrão) ou 60 fps; Leve, Equilibrada (padrão) ou Alta. O arquivo final sai exatamente em **1280×720** ou **1920×1080**, sem esticar nem cortar a tela, com o texto legível: a redução acontece antes de codificar.
+- **60 fps de verdade** — em um só monitor o app usa a captura rápida do Windows (DDA); se não estiver disponível, volta sozinho para o método anterior.
+- **Estimativa de tamanho** — mostra os MB por minuto e muda na hora ao trocar resolução, fps ou qualidade.
+- **Lembra a última escolha** — resolução, fps e qualidade ficam salvos para a próxima abertura.
+- **Janela mais clara** — “Pronto para gravar.” fica acima do monitor e a lista aberta não tapa o aviso; botões em pílula no padrão do app, **Começar gravação** legível e **Parar** desativado até a gravação começar.
+- **Sem gravação pela metade** — o botão Parar só ativa durante a gravação e o vídeo só é entregue depois de finalizado.
 
 Quem já tem o CapturaJá instalado recebe esta versão pelo update automático ao abrir o programa.
