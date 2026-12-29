@@ -76,7 +76,7 @@ internal sealed class BlockUpdateForm : CardForm
         {
             var progress = new Progress<(long Done, long Total)>(p =>
             {
-                long total = p.Total > 0 ? p.Total : _info.Size;
+                long total = p.Total > 0 ? p.Total : _info.TotalSize;
                 int pct = total > 0 ? (int)Math.Clamp(p.Done * 100 / total, 0, 100) : 0;
                 _bar.Value = pct;
                 _status.Text = $"Baixando... {p.Done / 1048576} MB de {Math.Max(total, p.Done) / 1048576} MB ({pct}%)";

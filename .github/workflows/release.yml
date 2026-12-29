@@ -1,9 +1,5 @@
 name: Publicar release
 
-# Ao subir uma versao nova (mudar <Version> no CapturaJa.csproj e dar push na main),
-# este fluxo compila o programa, baixa o ffmpeg, gera o instalador Inno Setup e cria
-# a release v<versao> com o asset CapturaJa-Setup-<versao>.exe, que e o que o update
-# automatico do CapturaJa procura. Se a release da versao ja existir, nao faz nada.
 on:
   push:
     branches: [main]
@@ -77,12 +73,28 @@ jobs:
           if (-not $inner) { $inner = Get-ChildItem -Path $dir -Recurse -Filter ffmpeg.exe | Select-Object -First 1 }
           if (-not $inner) { throw 'ffmpeg.exe nao encontrado dentro do zip baixado' }
           Copy-Item $inner.FullName (Join-Path 'publish-out' 'ffmpeg.exe') -Force
-          Write-Host 'ffmpeg copiado para publish-out'
 
-      - name: Gerar instalador (Inno Setup)
+      - name: Gerar manifest.json
         if: steps.check.outputs.exists == 'false'
         shell: pwsh
         run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $baseUrl = "https://github.com/diegovansavis/capturaja/releases/download/v$ver"
+          $files = @()
+          foreach ($name in @('CapturaJa.exe', 'ffmpeg.exe')) {
+            $p = "publish-out\$name"
+            $sz = (Get-Item $p).Length
+            $hash = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
+            $files += [ordered]@{ name = $name; size = $sz; sha256 = $hash; url = "$baseUrl/$name" }
+          }
+          $manifest = [ordered]@{ version = $ver; exe = 'CapturaJa.exe'; files = $files }
+          $manifest | ConvertTo-Json -Depth 4 | Set-Content 'publish-out\manifest.json' -Encoding UTF8
+
+      - name: Gerar instalador pequeno (Inno Setup)
+        if: steps.check.outputs.exists == 'false'
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
           $iscc = @(
             'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
             'C:\Program Files\Inno Setup 6\ISCC.exe'
@@ -91,11 +103,11 @@ jobs:
             choco install innosetup -y --no-progress
             $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           }
-          & $iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" Installer\CapturaJa.iss
+          & $iscc "/DMyAppVersion=$ver" Installer\CapturaJa.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC falhou ($LASTEXITCODE)" }
-          $setup = "Installer\Output\CapturaJa-Setup-${{ steps.ver.outputs.version }}.exe"
+          $setup = "Installer\Output\CapturaJa-Setup-$ver.exe"
           if (-not (Test-Path $setup)) { throw "Instalador nao gerado: $setup" }
-          Write-Host "Instalador gerado: $setup"
+          Copy-Item $setup "Installer\Output\CapturaJa-Setup.exe" -Force
 
       - name: Criar release no GitHub
         if: steps.check.outputs.exists == 'false'
@@ -108,6 +120,11 @@ jobs:
           if (-not (Test-Path $notes)) {
             "CapturaJa $ver" | Set-Content $notes -Encoding UTF8
           }
-          gh release create "v$ver" "Installer\Output\CapturaJa-Setup-$ver.exe" `
+          gh release create "v$ver" `
+            "Installer\Output\CapturaJa-Setup.exe" `
+            "Installer\Output\CapturaJa-Setup-$ver.exe" `
+            "publish-out\CapturaJa.exe" `
+            "publish-out\ffmpeg.exe" `
+            "publish-out\manifest.json" `
             --title "CapturaJa $ver" --notes-file $notes
           if ($LASTEXITCODE -ne 0) { throw "gh release create falhou ($LASTEXITCODE)" }

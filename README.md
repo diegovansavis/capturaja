@@ -38,9 +38,10 @@ Feito em C# (.NET 10, WinForms).
 
 ## Instalação
 
-1. Baixe `CapturaJa-Setup-X.Y.Z.exe` na página de releases.
+1. Baixe o instalador pequeno `CapturaJa-Setup.exe` (ou `CapturaJa-Setup-X.Y.Z.exe`) na página de releases — ele baixa a versão mais nova direto do GitHub com conferência de tamanho e SHA-256.
 2. Execute e siga o instalador (visual moderno, em português).
 3. Pronto: o ícone fica na bandeja e o Print Screen já é do CapturaJá.
+4. Nas atualizações automáticas seguintes, o programa puxa do GitHub apenas os arquivos novos ou alterados (sem baixar o `ffmpeg.exe` de novo quando não muda).
 
 ## Desinstalação
 
