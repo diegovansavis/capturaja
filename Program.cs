@@ -9,8 +9,8 @@ namespace CapturaJa;
 internal static class Program
 {
     public const string AppName = "CapturaJá";
-    public const string AppVersion = "2.2.0";
-    public const int AppVersionCode = 2200;
+    public const string AppVersion = "2.3.0";
+    public const int AppVersionCode = 2300;
     private const string MutexName = "CapturaJa_SingleInstance_2B7E4A1C";
 
     private static Icon? _appIcon;

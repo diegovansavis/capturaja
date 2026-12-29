@@ -72,6 +72,27 @@ internal static class Native
 
     public const int DWMWA_CLOAKED = 14;
 
+    // Exclusão da janela de controle da captura de tela (Windows 10 2004+).
+    public const uint WDA_NONE = 0;
+    public const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetWindowDisplayAffinity(IntPtr hWnd, out uint pdwAffinity);
+
+    public static bool IsCloaked(IntPtr hWnd)
+    {
+        try
+        {
+            int cloaked = 0;
+            int hr = DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out cloaked, sizeof(int));
+            return hr == 0 && cloaked != 0;
+        }
+        catch { return false; }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT
     {

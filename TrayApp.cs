@@ -21,12 +21,21 @@ internal sealed class TrayApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _pendingTimer;
     private readonly System.Windows.Forms.Timer _startTimer;
     private readonly System.Windows.Forms.Control _marshal = new();
+    private readonly ToolStripMenuItem _stopItem;
+    private readonly ToolStripSeparator _stopSep;
+    private readonly ToolStripMenuItem _captureItem;
+    private readonly ToolStripMenuItem _recordItem;
+    private readonly ToolStripMenuItem _exitItem;
+    private RecordingForm? _activeRecording;
     private bool _updateRunning;
     private bool _updateDialogOpen;
     private UpdateInfo? _pendingUpdate;
 
+    internal static TrayApp? Current { get; private set; }
+
     public TrayApp()
     {
+        Current = this;
         // Força a criação do handle deste controle na thread da UI,
         // para o BeginInvoke funcionar quando o Task.Run terminar.
         _ = _marshal.Handle;
@@ -38,20 +47,34 @@ internal sealed class TrayApp : ApplicationContext
         };
 
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Capturar tela", null, (_, _) => ShowOptions());
-        menu.Items.Add("Gravar tela", null, (_, _) => StartRecording());
+        _stopItem = new ToolStripMenuItem("Parar gravação", null, (_, _) => _activeRecording?.RequestStopFromExternal());
+        _stopItem.Visible = false;
+        menu.Items.Add(_stopItem);
+        _stopSep = new ToolStripSeparator { Visible = false };
+        menu.Items.Add(_stopSep);
+        _captureItem = new ToolStripMenuItem("Capturar tela", null, (_, _) => ShowOptions());
+        _recordItem = new ToolStripMenuItem("Gravar tela", null, (_, _) => StartRecording());
+        menu.Items.Add(_captureItem);
+        menu.Items.Add(_recordItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Abrir capturas", null, (_, _) => OpenFolder(Program.PicturesDir));
         menu.Items.Add("Abrir log", null, (_, _) => OpenLog());
         menu.Items.Add("Copiar log", null, (_, _) => CopyLog());
         menu.Items.Add("Verificar atualização", null, (_, _) => CheckUpdate(true));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Sair", null, (_, _) => Exit());
+        _exitItem = new ToolStripMenuItem("Sair", null, (_, _) => Exit());
+        menu.Items.Add(_exitItem);
         _tray.ContextMenuStrip = menu;
         _tray.MouseClick += (_, e) =>
         {
             if (e.Button == MouseButtons.Left)
             {
+                // Durante a gravação o clique esquerdo não abre janela nenhuma em cima da tela.
+                if (_activeRecording != null)
+                {
+                    _activeRecording.ShowStopControlAgain();
+                    return;
+                }
                 CheckUpdate(false);
                 ShowOptions();
             }
@@ -190,7 +213,43 @@ internal sealed class TrayApp : ApplicationContext
         else action();
     }
 
-    private void Notify(string text)
+    internal void BeginRecordingSession(RecordingForm form)
+    {
+        _activeRecording = form;
+        _stopItem.Enabled = true;
+        _stopItem.Visible = true;
+        _stopSep.Visible = true;
+        _captureItem.Enabled = false;
+        _recordItem.Enabled = false;
+        _exitItem.Enabled = false;
+    }
+
+    internal void BeginStopping()
+    {
+        _stopItem.Enabled = false;
+    }
+
+    internal void UpdateRecordingClock(TimeSpan elapsed)
+    {
+        string t = elapsed.TotalHours >= 1
+            ? elapsed.ToString(@"hh\:mm\:ss")
+            : elapsed.ToString(@"mm\:ss");
+        try { _tray.Text = "CapturaJá — gravando " + t; } catch { }
+    }
+
+    internal void EndRecordingSession()
+    {
+        _activeRecording = null;
+        _stopItem.Visible = false;
+        _stopSep.Visible = false;
+        _stopItem.Enabled = true;
+        _captureItem.Enabled = true;
+        _recordItem.Enabled = true;
+        _exitItem.Enabled = true;
+        try { _tray.Text = "CapturaJá"; } catch { }
+    }
+
+    internal void Notify(string text)
     {
         try { _tray.ShowBalloonTip(2500, Program.AppName, text, ToolTipIcon.Info); }
         catch { }
@@ -228,6 +287,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void Exit()
     {
+        if (_activeRecording != null) return; // não perde gravação em andamento
         try
         {
             _updateTimer?.Stop();
@@ -253,6 +313,7 @@ internal sealed class TrayApp : ApplicationContext
             _hook?.Dispose();
             _marshal?.Dispose();
             _tray?.Dispose();
+            if (Current == this) Current = null;
         }
         base.Dispose(disposing);
     }

@@ -19,7 +19,8 @@ internal enum PillIcon
     Save,
     Close,
     Play,
-    Folder
+    Folder,
+    Trash
 }
 
 /// <summary>
@@ -153,6 +154,17 @@ internal static class UiTheme
                     new PointF(PX(10), PY(8)), new PointF(PX(17), PY(8)), new PointF(PX(17), PY(16)),
                     new PointF(PX(3), PY(16))
                 });
+                break;
+            case PillIcon.Trash:
+                g.DrawLine(pen, PX(4.5f), PY(6.5f), PX(15.5f), PY(6.5f));
+                g.DrawLine(pen, PX(8f), PY(4f), PX(12f), PY(4f));
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(PX(6.5f), PY(6.5f)), new PointF(PX(7.4f), PY(16.5f)),
+                    new PointF(PX(12.6f), PY(16.5f)), new PointF(PX(13.5f), PY(6.5f))
+                });
+                g.DrawLine(pen, PX(9f), PY(9.3f), PX(9.3f), PY(13.8f));
+                g.DrawLine(pen, PX(11f), PY(9.3f), PX(10.7f), PY(13.8f));
                 break;
         }
         g.Restore(state);

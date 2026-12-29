@@ -14,9 +14,14 @@ Feito em C# (.NET 10, WinForms).
 - Depois de capturar: imagem já vai para a área de transferência e abre a
   janela com **Copiar**, **Salvar imagem** (PNG/JPEG) e **Fechar**; o cartão
   se ajusta ao tamanho da tela para os botões ficarem sempre inteiros.
-- **Gravar tela**: escolhe o monitor e grava MP4 (H.264) com ffmpeg,
-  botão Parar finaliza o arquivo certinho e mostra o cartão de concluído
-  (*Abrir vídeo*, *Abrir pasta*, *Fechar*). Vídeos em `Vídeos\CapturaJa`.
+- **Gravar tela**: escolhe o monitor, resolução, fps e qualidade e grava MP4
+  (H.264) com ffmpeg. Ao começar, a janela some da tela antes do primeiro
+  quadro e fica apenas um **controle pequeno** (tempo + *Parar*) que **não
+  entra no vídeo**; fechar/ocultar esse controle não para a gravação (parar
+  também pelo menu da bandeja). Ao parar, o arquivo é finalizado primeiro e
+  só depois volta o cartão com **Abrir vídeo**, **Abrir pasta**, **Descartar
+  vídeo** e **Fechar**. Descartar pede confirmação e apaga o arquivo de
+  verdade. Vídeos em `Vídeos\CapturaJa`.
 - Ícone próprio no programa, no instalador e nos atalhos.
 - **Atualização automática silenciosa**: confere releases do GitHub sozinho
   (ao abrir, a cada 15 min e ao clicar na bandeja). Versão nova baixa,
@@ -56,4 +61,4 @@ não existir.
 
 ## Versão
 
-2.2.0
+2.3.0
