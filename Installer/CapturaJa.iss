@@ -58,6 +58,7 @@ var
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ScriptPath, PsCmd, StatusPath, StatusText: String;
+  StatusRaw: AnsiString;
   ResultCode: Integer;
 begin
   Result := '';
@@ -116,9 +117,9 @@ begin
   PsCmd := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ScriptPath + '"';
   if not Exec('powershell.exe', PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
   begin
-    StatusText := '';
-    LoadStringFromFile(StatusPath, StatusText);
-    StatusText := Trim(StatusText);
+    StatusRaw := '';
+    LoadStringFromFile(StatusPath, StatusRaw);
+    StatusText := Trim(String(StatusRaw));
     if StatusText = 'internet' then
       Result := 'Sem internet para baixar o CapturaJá agora. Conecte-se à internet e tente de novo.'
     else if Copy(StatusText, 1, 7) = 'github|' then
