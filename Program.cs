@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -9,9 +11,46 @@ namespace CapturaJa;
 internal static class Program
 {
     public const string AppName = "CapturaJá";
-    public const string AppVersion = "2.3.0";
-    public const int AppVersionCode = 2300;
+
+    // Fonte única da verdade: a versão vem do <Version> do CapturaJa.csproj,
+    // gravada pelo SDK nos metadados do próprio executável. Nada de número fixo aqui.
+    public static string AppVersion { get; } = ReadAppVersion();
+    public static int AppVersionCode { get; } = CalculateVersionCode(AppVersion);
     private const string MutexName = "CapturaJa_SingleInstance_2B7E4A1C";
+
+    private static string ReadAppVersion()
+    {
+        var asm = typeof(Program).Assembly;
+
+        string? info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(info))
+        {
+            int plus = info!.IndexOf('+');
+            if (plus >= 0) info = info[..plus];
+            if (Version.TryParse(info.Trim(), out var v))
+                return $"{v.Major}.{v.Minor}.{Math.Max(v.Build, 0)}";
+        }
+
+        try
+        {
+            string? exePath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exePath))
+            {
+                var fv = FileVersionInfo.GetVersionInfo(exePath);
+                if (Version.TryParse($"{fv.FileMajorPart}.{fv.FileMinorPart}.{fv.FileBuildPart}", out var f))
+                    return $"{f.Major}.{f.Minor}.{Math.Max(f.Build, 0)}";
+            }
+        }
+        catch { }
+
+        return "0.0.0";
+    }
+
+    private static int CalculateVersionCode(string version)
+    {
+        if (!Version.TryParse(version, out var v)) return 0;
+        return v.Major * 1000 + v.Minor * 100 + Math.Max(v.Build, 0);
+    }
 
     private static Icon? _appIcon;
 

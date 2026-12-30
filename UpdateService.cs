@@ -12,7 +12,12 @@ namespace CapturaJa;
 
 public sealed record ManifestFile(string Name, long Size, string Sha256, string Url);
 
-public sealed record UpdateInfo(Version Version, string Tag, string ExeName, IReadOnlyList<ManifestFile> Files, long TotalSize);
+public sealed record UpdateInfo(Version Version, string Tag, string ExeName,
+    IReadOnlyList<ManifestFile> Files, long TotalSize, IReadOnlyList<string> Notes);
+
+public enum UpdateCheckStatus { UpToDate, UpdateAvailable, Offline, GitHubError }
+
+public sealed record UpdateCheckResult(UpdateCheckStatus Status, UpdateInfo? Info = null, string? Detail = null);
 
 /// <summary>
 /// Verifica releases do GitHub diegovansavis/capturaja e baixa apenas os arquivos
@@ -71,7 +76,31 @@ public static class UpdateService
 
     private static bool IsNewer(Version candidate) => candidate > CurrentVersion;
 
-    public static async Task<UpdateInfo?> CheckAsync(CancellationToken ct = default)
+    private static bool IsOffline(HttpRequestException ex) => ex.StatusCode is null;
+
+    private static UpdateCheckResult Offline(string detail) =>
+        new(UpdateCheckStatus.Offline, null, detail);
+
+    private static UpdateCheckResult GitHubError(string detail) =>
+        new(UpdateCheckStatus.GitHubError, null, detail);
+
+    private static List<string> ParseNotes(string? text)
+    {
+        var lines = new List<string>();
+        if (string.IsNullOrWhiteSpace(text)) return lines;
+        foreach (string raw in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.Length == 0) continue;
+            if (line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal))
+                line = line[2..].Trim();
+            if (line.Length > 0) lines.Add(line);
+        }
+        if (lines.Count > 12) lines = lines.GetRange(0, 12);
+        return lines;
+    }
+
+    public static async Task<UpdateCheckResult> CheckAsync(CancellationToken ct = default)
     {
         try
         {
@@ -81,6 +110,7 @@ public static class UpdateService
             string? manifestUrl = null;
             Version? ver = null;
             string tag = "";
+            string notesBody = "";
 
             try
             {
@@ -88,11 +118,20 @@ public static class UpdateService
                 string json = await http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases/latest", ct);
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
-                if (root.TryGetProperty("draft", out var draft) && draft.GetBoolean()) return null;
-                if (root.TryGetProperty("prerelease", out var pre) && pre.GetBoolean()) return null;
-                tag = root.TryGetProperty("tag_name", out var tg) ? tg.GetString() ?? "" : "";
-                if (!TryParseTag(tag, out var v) || !IsNewer(v)) return null;
+                if (root.TryGetProperty("draft", out var draft) && draft.GetBoolean())
+                    return new(UpdateCheckStatus.UpToDate);
+                if (root.TryGetProperty("prerelease", out var pre) && pre.GetBoolean())
+                    return new(UpdateCheckStatus.UpToDate);
+                if (!root.TryGetProperty("tag_name", out var tg) || tg.ValueKind != JsonValueKind.String)
+                    return GitHubError("O GitHub respondeu sem a versão mais nova.");
+                tag = tg.GetString() ?? "";
+                if (!TryParseTag(tag, out var v))
+                    return GitHubError("O GitHub informou uma versão inválida: " + tag);
+                if (!IsNewer(v))
+                    return new(UpdateCheckStatus.UpToDate);
                 ver = v;
+                if (root.TryGetProperty("body", out var bodyEl) && bodyEl.ValueKind == JsonValueKind.String)
+                    notesBody = bodyEl.GetString() ?? "";
                 if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var a in assets.EnumerateArray())
@@ -105,33 +144,60 @@ public static class UpdateService
                         }
                     }
                 }
+                if (string.IsNullOrWhiteSpace(manifestUrl))
+                    return GitHubError("A versão " + tag + " ainda não tem manifesto de atualização.");
             }
             catch (HttpRequestException)
             {
+                // API do GitHub pode estar limitada ou fora do ar; tenta o caminho público de releases.
                 http.DefaultRequestHeaders.Accept.Clear();
-                using var req = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{Repo}/releases/latest");
-                using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-                if (!resp.IsSuccessStatusCode) return null;
-                string path = resp.RequestMessage?.RequestUri?.AbsolutePath ?? "";
-                const string marker = "/releases/tag/";
-                int idx = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-                if (idx < 0) return null;
-                tag = Uri.UnescapeDataString(path[(idx + marker.Length)..].Trim('/'));
-                if (!TryParseTag(tag, out var v) || !IsNewer(v)) return null;
-                ver = v;
-                manifestUrl = $"https://github.com/{Repo}/releases/download/{Uri.EscapeDataString(tag)}/manifest.json";
+                try
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{Repo}/releases/latest");
+                    using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+                    if (!resp.IsSuccessStatusCode)
+                        return GitHubError($"O GitHub respondeu {(int)resp.StatusCode} ao consultar a versão mais nova.");
+                    string path = resp.RequestMessage?.RequestUri?.AbsolutePath ?? "";
+                    const string marker = "/releases/tag/";
+                    int idx = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                    if (idx < 0)
+                        return GitHubError("O GitHub não informou a versão mais nova.");
+                    tag = Uri.UnescapeDataString(path[(idx + marker.Length)..].Trim('/'));
+                    if (!TryParseTag(tag, out var v))
+                        return GitHubError("O GitHub informou uma versão inválida: " + tag);
+                    if (!IsNewer(v))
+                        return new(UpdateCheckStatus.UpToDate);
+                    ver = v;
+                    manifestUrl = $"https://github.com/{Repo}/releases/download/{Uri.EscapeDataString(tag)}/manifest.json";
+                }
+                catch (HttpRequestException webEx)
+                {
+                    if (IsOffline(webEx)) return Offline(webEx.Message);
+                    return GitHubError($"O GitHub respondeu {(webEx.StatusCode is { } code ? ((int)code).ToString() : "erro")} ao consultar a versão mais nova.");
+                }
             }
 
-            if (ver == null || string.IsNullOrWhiteSpace(manifestUrl)) return null;
+            if (ver == null || string.IsNullOrWhiteSpace(manifestUrl))
+                return GitHubError("O GitHub não informou o manifesto de atualização.");
 
-            string mJson = await http.GetStringAsync(manifestUrl, ct);
+            string mJson;
+            try
+            {
+                mJson = await http.GetStringAsync(manifestUrl, ct);
+            }
+            catch (HttpRequestException mEx)
+            {
+                if (IsOffline(mEx)) return Offline(mEx.Message);
+                return GitHubError($"O GitHub respondeu {(mEx.StatusCode is { } code ? ((int)code).ToString() : "erro")} ao baixar o manifesto.");
+            }
+
             using var mDoc = JsonDocument.Parse(mJson);
             var mRoot = mDoc.RootElement;
             string exeName = mRoot.TryGetProperty("exe", out var ex) && ex.ValueKind == JsonValueKind.String
                 ? ex.GetString() ?? "CapturaJa.exe"
                 : "CapturaJa.exe";
             if (!mRoot.TryGetProperty("files", out var filesEl) || filesEl.ValueKind != JsonValueKind.Array)
-                return null;
+                return GitHubError("O manifesto de atualização do GitHub está inválido.");
 
             var list = new List<ManifestFile>();
             long totalSize = 0;
@@ -145,21 +211,33 @@ public static class UpdateService
                 list.Add(new ManifestFile(name, size, sha, url));
                 totalSize += size;
             }
-            if (list.Count == 0) return null;
-            return new UpdateInfo(ver, tag, exeName, list, totalSize);
-        }
-        catch (HttpRequestException)
-        {
-            return null;
+            if (list.Count == 0)
+                return GitHubError("O manifesto de atualização do GitHub não tem arquivos válidos.");
+
+            var notes = ParseNotes(notesBody);
+            if (notes.Count == 0 && mRoot.TryGetProperty("notes", out var notesEl) && notesEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var n in notesEl.EnumerateArray())
+                    if (n.ValueKind == JsonValueKind.String)
+                        notes.AddRange(ParseNotes(n.GetString()));
+            }
+            return new(UpdateCheckStatus.UpdateAvailable,
+                new UpdateInfo(ver, tag, exeName, list, totalSize, notes));
         }
         catch (OperationCanceledException)
         {
-            return null;
+            return Offline("Tempo esgotado ao falar com o GitHub.");
+        }
+        catch (HttpRequestException ex)
+        {
+            if (IsOffline(ex)) return Offline(ex.Message);
+            Program.LogError("Verificação de atualização falhou", ex);
+            return GitHubError($"O GitHub respondeu {(ex.StatusCode is { } code ? ((int)code).ToString() : "erro")}.");
         }
         catch (Exception ex)
         {
             Program.LogError("Verificação de atualização falhou", ex);
-            return null;
+            return GitHubError(ex.Message);
         }
     }
 

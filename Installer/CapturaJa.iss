@@ -1,6 +1,6 @@
 ﻿#define MyAppName "CapturaJá"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.4.0"
+  #error MyAppVersion nao definido: compile com /DMyAppVersion=X.Y.Z lido do CapturaJa.csproj
 #endif
 #define MyAppPublisher "CapturaJá"
 #define MyAppExeName "CapturaJa.exe"
@@ -57,37 +57,80 @@ var
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  ScriptPath, PsCmd: String;
+  ScriptPath, PsCmd, StatusPath, StatusText: String;
   ResultCode: Integer;
 begin
   Result := '';
   StagingDir := ExpandConstant('{tmp}\cj_stage');
   ForceDirectories(StagingDir);
   ScriptPath := ExpandConstant('{tmp}\cj_fetch.ps1');
+  StatusPath := ExpandConstant('{tmp}\cj_fetch_status.txt');
+  DeleteFile(StatusPath);
 
   SaveStringToFile(ScriptPath,
     '$ErrorActionPreference = "Stop"' + #13#10 +
     '[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12' + #13#10 +
-    '$hdr = @{ "User-Agent" = "CapturaJa-Installer"; "Accept" = "application/vnd.github+json" }' + #13#10 +
-    '$rel = Invoke-RestMethod -Uri "https://api.github.com/repos/diegovansavis/capturaja/releases/latest" -Headers $hdr -TimeoutSec 15' + #13#10 +
-    '$mAsset = $rel.assets | Where-Object { $_.name -eq "manifest.json" } | Select-Object -First 1' + #13#10 +
-    'if (-not $mAsset) { throw "manifest_missing" }' + #13#10 +
-    '$manifest = Invoke-RestMethod -Uri $mAsset.browser_download_url -Headers $hdr -TimeoutSec 15' + #13#10 +
-    '$stage = "' + StagingDir + '"' + #13#10 +
-    'foreach ($f in $manifest.files) {' + #13#10 +
-    '  $dst = Join-Path $stage $f.name' + #13#10 +
-    '  New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null' + #13#10 +
-    '  Invoke-WebRequest -Uri $f.url -OutFile $dst -UseBasicParsing -TimeoutSec 120' + #13#10 +
-    '  $sz = (Get-Item $dst).Length' + #13#10 +
-    '  $hash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()' + #13#10 +
-    '  if ($sz -ne [int64]$f.size -or $hash -ne $f.sha256.ToLower()) { throw "integrity_fail" }' + #13#10 +
+    '$statusPath = "' + StatusPath + '"' + #13#10 +
+    'function Get-Status($err) {' + #13#10 +
+    '  $e = $err' + #13#10 +
+    '  while ($e) {' + #13#10 +
+    '    if ($e -is [System.Net.WebException]) {' + #13#10 +
+    '      if ($null -eq $e.Response) { return "internet" }' + #13#10 +
+    '      try { return [string][int]$e.Response.StatusCode } catch { }' + #13#10 +
+    '    }' + #13#10 +
+    '    $e = $e.InnerException' + #13#10 +
+    '  }' + #13#10 +
+    '  return "github"' + #13#10 +
+    '}' + #13#10 +
+    'try {' + #13#10 +
+    '  $hdr = @{ "User-Agent" = "CapturaJa-Installer"; "Accept" = "application/vnd.github+json" }' + #13#10 +
+    '  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/diegovansavis/capturaja/releases/latest" -Headers $hdr -TimeoutSec 15' + #13#10 +
+    '  $mAsset = $rel.assets | Where-Object { $_.name -eq "manifest.json" } | Select-Object -First 1' + #13#10 +
+    '  if (-not $mAsset) { throw "manifest_missing" }' + #13#10 +
+    '  $manifest = Invoke-RestMethod -Uri $mAsset.browser_download_url -Headers $hdr -TimeoutSec 15' + #13#10 +
+    '  if (-not $manifest.files) { throw "manifest_missing" }' + #13#10 +
+    '  $stage = "' + StagingDir + '"' + #13#10 +
+    '  foreach ($f in $manifest.files) {' + #13#10 +
+    '    $dst = Join-Path $stage $f.name' + #13#10 +
+    '    New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null' + #13#10 +
+    '    Invoke-WebRequest -Uri $f.url -OutFile $dst -UseBasicParsing -TimeoutSec 120' + #13#10 +
+    '    $sz = (Get-Item $dst).Length' + #13#10 +
+    '    $hash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()' + #13#10 +
+    '    if ($sz -ne [int64]$f.size -or $hash -ne $f.sha256.ToLower()) { throw "integrity_fail" }' + #13#10 +
+    '  }' + #13#10 +
+    '  Set-Content -Path $statusPath -Value "ok" -Encoding ASCII' + #13#10 +
+    '  exit 0' + #13#10 +
+    '} catch {' + #13#10 +
+    '  $msg = $_.Exception.Message' + #13#10 +
+    '  $code = Get-Status $_.Exception' + #13#10 +
+    '  if ($msg -match "integrity_fail") { $line = "integrity" }' + #13#10 +
+    '  elseif ($msg -match "manifest_missing") { $line = "manifest" }' + #13#10 +
+    '  elseif ($code -eq "internet") { $line = "internet" }' + #13#10 +
+    '  elseif ($code -and $code -ne "github") { $line = "github|" + $code }' + #13#10 +
+    '  else { $line = "github" }' + #13#10 +
+    '  Set-Content -Path $statusPath -Value $line -Encoding ASCII' + #13#10 +
+    '  exit 1' + #13#10 +
     '}' + #13#10,
     False);
 
   PsCmd := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ScriptPath + '"';
   if not Exec('powershell.exe', PsCmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
   begin
-    Result := 'Sem internet ou não foi possível baixar os arquivos do GitHub agora. Conecte-se à internet e tente de novo.';
+    StatusText := '';
+    LoadStringFromFile(StatusPath, StatusText);
+    StatusText := Trim(StatusText);
+    if StatusText = 'internet' then
+      Result := 'Sem internet para baixar o CapturaJá agora. Conecte-se à internet e tente de novo.'
+    else if Copy(StatusText, 1, 7) = 'github|' then
+      Result := 'O GitHub respondeu erro ' + Copy(StatusText, 8, Length(StatusText)) + ' ao baixar o CapturaJá. Tente de novo mais tarde.'
+    else if StatusText = 'github' then
+      Result := 'O GitHub respondeu com erro ao baixar o CapturaJá. Tente de novo mais tarde.'
+    else if StatusText = 'integrity' then
+      Result := 'O arquivo baixado não passou na conferência de integridade. Tente de novo.'
+    else if StatusText = 'manifest' then
+      Result := 'O GitHub não publicou os arquivos desta versão. Tente de novo mais tarde.'
+    else
+      Result := 'Não foi possível baixar o CapturaJá do GitHub agora. Verifique sua internet e tente de novo.';
   end;
 end;
 

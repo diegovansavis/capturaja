@@ -12,6 +12,8 @@ namespace CapturaJa;
 /// </summary>
 internal sealed class BlockUpdateForm : CardForm
 {
+    private const int MarginX = 24;
+    private const int ContentW = 432;
     private readonly UpdateInfo _info;
     private readonly PillProgress _bar = new();
     private readonly Label _status;
@@ -25,7 +27,13 @@ internal sealed class BlockUpdateForm : CardForm
         Icon = Program.AppIcon;
         CornerRadius = 22;
         ForceActivate = false; // não roubar o foco de quem está digitando
-        ClientSize = new Size(480, 232);
+
+        bool hasNotes = info.Notes.Count > 0;
+        int barY = hasNotes ? 198 : 88;
+        int statusY = barY + 24;
+        int retryY = statusY + 50;
+        int clientH = retryY + 48 + 22;
+        ClientSize = new Size(ContentW + MarginX * 2, clientH);
 
         var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
         Location = new Point(wa.X + (wa.Width - Width) / 2, wa.Y + (wa.Height - Height) / 2);
@@ -35,8 +43,29 @@ internal sealed class BlockUpdateForm : CardForm
         UiTheme.AddCardHeader(this, "Atualizando o CapturaJá",
             $"Versão {ver} — baixa e instala sozinho, sem precisar fazer nada", null);
 
-        _bar.Location = new Point(24, 88);
-        _bar.Size = new Size(432, 12);
+        if (hasNotes)
+        {
+            // O que mudou nesta versão, numerado e resumido; rola se ficar maior que a área.
+            var notes = new TextBox
+            {
+                Text = string.Join(Environment.NewLine, info.Notes),
+                Multiline = true,
+                ReadOnly = true,
+                BorderStyle = BorderStyle.None,
+                BackColor = UiTheme.BgDeep,
+                ForeColor = Color.FromArgb(215, 223, 240),
+                Font = new Font("Segoe UI", 9f),
+                Location = new Point(MarginX, 70),
+                Size = new Size(ContentW, 112),
+                WordWrap = true,
+                ScrollBars = ScrollBars.Vertical,
+                TabStop = false
+            };
+            Controls.Add(notes);
+        }
+
+        _bar.Location = new Point(MarginX, barY);
+        _bar.Size = new Size(ContentW, 12);
         _bar.BackColor = UiTheme.Bg;
         Controls.Add(_bar);
 
@@ -46,13 +75,13 @@ internal sealed class BlockUpdateForm : CardForm
             Font = new Font("Segoe UI", 9.5f),
             ForeColor = UiTheme.TextDim,
             AutoSize = false,
-            Location = new Point(24, 112),
-            Size = new Size(432, 40),
+            Location = new Point(MarginX, statusY),
+            Size = new Size(ContentW, 40),
             BackColor = Color.Transparent
         };
         Controls.Add(_status);
 
-        _retry = UiTheme.PillButton("Tentar de novo", PillIcon.None, new Rectangle(24, 162, 432, 48),
+        _retry = UiTheme.PillButton("Tentar de novo", PillIcon.None, new Rectangle(MarginX, retryY, ContentW, 48),
             UiTheme.Gold, UiTheme.TextDark, centerContent: true);
         _retry.Visible = false;
         _retry.Click += async (_, _) => await RunUpdate();

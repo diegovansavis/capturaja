@@ -152,13 +152,29 @@ internal sealed class TrayApp : ApplicationContext
         {
             try
             {
-                var info = await UpdateService.CheckAsync();
-                if (info == null)
+                var result = await UpdateService.CheckAsync();
+                if (result.Status == UpdateCheckStatus.UpToDate)
                 {
                     if (manual)
                         Notify("CapturaJá está atualizado (" + Program.AppVersion + ").");
                     return;
                 }
+                if (result.Status == UpdateCheckStatus.Offline)
+                {
+                    // Sem internet: segue funcionando e o timer tenta de novo sozinho.
+                    if (manual)
+                        Notify("Sem internet para verificar atualização. Vou tentar de novo sozinho.");
+                    return;
+                }
+                if (result.Status == UpdateCheckStatus.GitHubError)
+                {
+                    Program.LogError("GitHub recusou a verificação de atualização: " + result.Detail);
+                    if (manual)
+                        Notify("Não consegui verificar atualização no GitHub agora. Vou tentar de novo sozinho.");
+                    return;
+                }
+                var info = result.Info;
+                if (info == null) return;
                 // Instalação que falhou não repete em loop pela verificação automática.
                 if (!manual && UpdateService.WasTriedRecently(UpdateService.CurrentVersionText + "->" + info.Tag))
                     return;

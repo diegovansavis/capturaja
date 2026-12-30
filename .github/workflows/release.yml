@@ -87,7 +87,12 @@ jobs:
             $hash = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
             $files += [ordered]@{ name = $name; size = $sz; sha256 = $hash; url = "$baseUrl/$name" }
           }
-          $manifest = [ordered]@{ version = $ver; exe = 'CapturaJa.exe'; files = $files }
+          $notes = @()
+          $notesPath = 'Installer\release-notes.md'
+          if (Test-Path $notesPath) {
+            $notes = @(Get-Content $notesPath -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+          }
+          $manifest = [ordered]@{ version = $ver; exe = 'CapturaJa.exe'; notes = $notes; files = $files }
           $manifest | ConvertTo-Json -Depth 4 | Set-Content 'publish-out\manifest.json' -Encoding UTF8
 
       - name: Gerar instalador pequeno (Inno Setup)
