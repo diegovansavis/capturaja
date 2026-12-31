@@ -1,13 +1,29 @@
+# Regra do Diego: o instalador pequeno e compilado uma vez so e reutilizado
+# pronto nas versoes seguintes; ajuste no programa instalado vai pela
+# atualizacao automatica, baixando so os arquivos novos. Este script
+# RECOMPILA o instalador, entao so rode quando mudar icone, nome ou algo
+# dentro do instalador, e depois de avisar o Diego:
+#   .\Installer\build-installer.ps1 -RecompilarInstaladorConfirmadoPeloDiego
+param([switch]$RecompilarInstaladorConfirmadoPeloDiego)
+
 $ErrorActionPreference = 'Stop'
+
+if (-not $RecompilarInstaladorConfirmadoPeloDiego) {
+    throw 'Este script recompila o instalador. Pela regra do Diego, so recompilar se mudar icone, nome ou algo dentro do instalador, avisando ele antes. Se ele ja foi avisado, rode com -RecompilarInstaladorConfirmadoPeloDiego. Para versao nova do programa, nao precisa: o workflow reutiliza o instalador pronto e o programa instalado se atualiza sozinho.'
+}
+
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $proj = Join-Path $here '..\CapturaJa.csproj'
 $pub  = Join-Path $here '..\publish-out'
+
 [xml]$projXml = Get-Content $proj -Raw -Encoding UTF8
 $ver = ($projXml.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1)
 if (-not $ver) { throw 'Versao nao encontrada no csproj (<Version>)' }
 if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Versao invalida no csproj: $ver (use X.Y.Z)" }
 Write-Host "Versao do CapturaJa: $ver"
+
 if (Test-Path $pub) { Remove-Item -Recurse -Force $pub }
+
 dotnet publish $proj -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o $pub

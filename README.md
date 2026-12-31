@@ -44,7 +44,7 @@ Feito em C# (.NET 10, WinForms).
 
 ## Instalação
 
-1. Baixe o instalador pequeno `CapturaJa-Setup.exe` (ou `CapturaJa-Setup-X.Y.Z.exe`) na página de releases — ele baixa a versão mais nova direto do GitHub, pelo manifesto da release, com conferência de tamanho e SHA-256, sem baixar de novo arquivo que já está igual no computador.
+1. Baixe o instalador pequeno `CapturaJa-Setup.exe` na página de releases — ele baixa a versão mais nova direto do GitHub, pelo manifesto da release, com conferência de tamanho e SHA-256, sem baixar de novo arquivo que já está igual no computador. O instalador é compilado uma vez só e reutilizado pronto nas versões seguintes; só é recompilado se mudar ícone, nome ou algo dentro dele, avisando o Diego antes.
 2. Execute e siga o instalador (visual moderno, em português).
 3. Pronto: o ícone fica na bandeja e o Print Screen já é do CapturaJá.
 4. Nas atualizações seguintes, o programa puxa do GitHub apenas os arquivos novos ou alterados (sem baixar o `ffmpeg.exe` de novo quando não muda).
@@ -58,8 +58,19 @@ inicialização e entrada de Programas e Recursos.
 
 ## Desenvolvimento
 
+Versão nova do programa não recompila o instalador: o workflow de release
+reutiliza o `CapturaJa-Setup.exe` pronto da release anterior (e o mesmo
+`ffmpeg.exe`, para a atualização automática baixar só o que mudou). Se
+mudar ícone, nome ou algo dentro do instalador
+(`Installer/CapturaJa.iss` ou `Assets/app.ico`), a publicação para e avisa
+que é preciso avisar o Diego antes; depois do aviso, rode o workflow
+manualmente marcando `recompilar_instalador`.
+
+Para recompilar o instalador localmente, só nesse mesmo caso e com o Diego
+avisado:
+
 ```powershell
-.\Installer\build-installer.ps1
+.\Installer\build-installer.ps1 -RecompilarInstaladorConfirmadoPeloDiego
 ```
 
 Gera `publish-out\` (publish single-file) e `Installer\Output\CapturaJa-Setup-<versão>.exe`.
