@@ -117,8 +117,8 @@ public static class UpdateService
             if (ver <= CurrentVersion)
                 return new(UpdateCheckStatus.UpToDate);
 
-            string exeName = mRoot.TryGetProperty("exe", out var ex) && ex.ValueKind == JsonValueKind.String
-                ? ex.GetString() ?? "CapturaJa.exe"
+            string exeName = mRoot.TryGetProperty("exe", out var exeEl) && exeEl.ValueKind == JsonValueKind.String
+                ? exeEl.GetString() ?? "CapturaJa.exe"
                 : "CapturaJa.exe";
             if (!mRoot.TryGetProperty("files", out var filesEl) || filesEl.ValueKind != JsonValueKind.Array)
                 return GitHubError("O manifesto de atualização do GitHub está inválido.");
