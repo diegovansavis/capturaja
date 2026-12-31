@@ -1,14 +1,15 @@
 using System;
 using System.Drawing;
-using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace CapturaJa;
 
 /// <summary>
-/// Atualização automática silenciosa: baixa e instala sozinho, sem clique,
-/// mostra só o progresso e reabre o app no fim. Não tem botão "Depois".
+/// Atualização sem botão "Depois": mostra o que mudou (numerado) e o botão
+/// Atualizar agora. Ao clicar, baixa só os arquivos novos ou alterados,
+/// confere tamanho e SHA-256, instala e reabre o app sozinho.
+/// Fechar no X não libera captura/gravação: o aviso continua na bandeja.
 /// </summary>
 internal sealed class BlockUpdateForm : CardForm
 {
@@ -17,22 +18,27 @@ internal sealed class BlockUpdateForm : CardForm
     private readonly UpdateInfo _info;
     private readonly PillProgress _bar = new();
     private readonly Label _status;
-    private readonly RoundButton _retry;
+    private readonly RoundButton _action;
     private bool _working;
 
     public BlockUpdateForm(UpdateInfo info)
     {
         _info = info;
-        Text = "Atualizando o CapturaJá";
+        Text = "Atualização do CapturaJá";
         Icon = Program.AppIcon;
         CornerRadius = 22;
         ForceActivate = false; // não roubar o foco de quem está digitando
+        KeyPreview = true;
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Escape && !_working) Close();
+        };
 
         bool hasNotes = info.Notes.Count > 0;
         int barY = hasNotes ? 198 : 88;
         int statusY = barY + 24;
-        int retryY = statusY + 50;
-        int clientH = retryY + 48 + 22;
+        int actionY = statusY + 50;
+        int clientH = actionY + 48 + 22;
         ClientSize = new Size(ContentW + MarginX * 2, clientH);
 
         var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -40,8 +46,8 @@ internal sealed class BlockUpdateForm : CardForm
         TopMost = true;
 
         string ver = $"{info.Version.Major}.{info.Version.Minor}.{info.Version.Build}";
-        UiTheme.AddCardHeader(this, "Atualizando o CapturaJá",
-            $"Versão {ver} — baixa e instala sozinho, sem precisar fazer nada", null);
+        UiTheme.AddCardHeader(this, "Atualização do CapturaJá",
+            $"Versão {ver} disponível — clique em Atualizar agora", () => Close());
 
         if (hasNotes)
         {
@@ -71,7 +77,7 @@ internal sealed class BlockUpdateForm : CardForm
 
         _status = new Label
         {
-            Text = "Preparando atualização...",
+            Text = "Baixa só o que mudou, instala e reabre sozinho.",
             Font = new Font("Segoe UI", 9.5f),
             ForeColor = UiTheme.TextDim,
             AutoSize = false,
@@ -81,26 +87,20 @@ internal sealed class BlockUpdateForm : CardForm
         };
         Controls.Add(_status);
 
-        _retry = UiTheme.PillButton("Tentar de novo", PillIcon.None, new Rectangle(MarginX, retryY, ContentW, 48),
+        _action = UiTheme.PillButton("Atualizar agora", PillIcon.None, new Rectangle(MarginX, actionY, ContentW, 48),
             UiTheme.Gold, UiTheme.TextDark, centerContent: true);
-        _retry.Visible = false;
-        _retry.Click += async (_, _) => await RunUpdate();
-        Controls.Add(_retry);
-
-        Shown += async (_, _) => await RunUpdate();
+        _action.Click += async (_, _) => await RunUpdate();
+        Controls.Add(_action);
     }
 
     private async Task RunUpdate()
     {
         if (_working) return;
         _working = true;
-        _retry.Visible = false;
+        _action.Visible = false;
         _status.ForeColor = UiTheme.TextDim;
         _status.Text = "Baixando atualização...";
         _bar.Value = 0;
-        // Marca a tentativa já no começo: se falhar, a verificação automática não fica repetindo em loop.
-        string triedKey = UpdateService.CurrentVersionText + "->" + _info.Tag;
-        UpdateService.MarkTried(triedKey);
         try
         {
             var progress = new Progress<(long Done, long Total)>(p =>
@@ -110,10 +110,10 @@ internal sealed class BlockUpdateForm : CardForm
                 _bar.Value = pct;
                 _status.Text = $"Baixando... {p.Done / 1048576} MB de {Math.Max(total, p.Done) / 1048576} MB ({pct}%)";
             });
-            string setup = await UpdateService.DownloadAsync(_info, progress);
+            string staging = await UpdateService.DownloadAsync(_info, progress);
             _bar.Value = 100;
-            _status.Text = "Instalando e reabrindo o app...";
-            UpdateService.LaunchSilentInstall(setup);
+            _status.Text = "Instalando e reabrindo o CapturaJá...";
+            UpdateService.LaunchSilentInstall(staging);
             await Task.Delay(500);
             Application.Exit();
             Environment.Exit(0);
@@ -123,14 +123,16 @@ internal sealed class BlockUpdateForm : CardForm
             Program.LogError("Falha na atualização", ex);
             _status.ForeColor = Color.FromArgb(255, 130, 130);
             _status.Text = "Não consegui atualizar: " + ex.Message;
-            _retry.Visible = true;
+            _action.Text = "Tentar de novo";
+            _action.Visible = true;
             _working = false;
         }
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        // Enquanto baixa/instala não fecha; se falhou, deixa fechar e tentar depois.
+        // Enquanto baixa/instala não fecha; antes do clique ou se falhou,
+        // fechar só volta para a bandeja, onde o Atualizar agora continua.
         if (_working && e.CloseReason == CloseReason.UserClosing)
         {
             e.Cancel = true;

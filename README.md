@@ -23,14 +23,20 @@ Feito em C# (.NET 10, WinForms).
   vídeo** e **Fechar**. Descartar pede confirmação e apaga o arquivo de
   verdade. Vídeos em `Vídeos\CapturaJa`.
 - Ícone próprio no programa, no instalador e nos atalhos.
-- **Atualização automática silenciosa**: confere releases do GitHub sozinho
-  (ao abrir, a cada 15 min e ao clicar na bandeja). Versão nova baixa,
-  instala e reabre o app sozinho, só mostrando o progresso — sem botão
-  "Depois". Se falhar, aparece "Tentar de novo" e o app não repete a
-  tentativa em loop por 6 horas. Se a API do GitHub estiver limitada,
-  usa o caminho público de releases.
+- **Atualização reconhecida sozinha**: confere a versão nova a cada
+  30 segundos, direto no manifesto da release mais nova do GitHub (sem usar
+  a API do GitHub, que tem limite de requisições), ao abrir e ao clicar na
+  bandeja. Versão nova avisa na bandeja e mostra **Atualizar agora** no menu,
+  sem interromper captura nem gravação em andamento e sem botão "Depois":
+  com atualização esperando, Print Screen e os comandos abrem a tela de
+  atualização, com as correções numeradas. Ao clicar em **Atualizar agora**,
+  baixa só os arquivos novos ou alterados, confere tamanho e SHA-256 de cada
+  um, instala e reabre sozinho, preservando configurações, log, capturas,
+  gravações e o `ffmpeg.exe` quando ele não muda. Se falhar, aparece
+  "Tentar de novo" e o aviso continua na bandeja.
 - **Log só de erros** discreto em `%APPDATA%\CapturaJa\log.txt`, sem dados
-  pessoais; uso normal não escreve nada. Menu da bandeja tem **"Abrir log"**
+  pessoais; uso normal não escreve nada, e erro repetido da checagem de
+  atualização não enche o log. Menu da bandeja tem **"Abrir log"**
   e **"Copiar log"** (copia tudo com um clique para mandar pra corrigir).
 - Visual executivo: botões pílula grandes, cartões arredondados, ícones
   vetoriais e ícone do app em todas as janelas.
@@ -38,10 +44,10 @@ Feito em C# (.NET 10, WinForms).
 
 ## Instalação
 
-1. Baixe o instalador pequeno `CapturaJa-Setup.exe` (ou `CapturaJa-Setup-X.Y.Z.exe`) na página de releases — ele baixa a versão mais nova direto do GitHub com conferência de tamanho e SHA-256.
+1. Baixe o instalador pequeno `CapturaJa-Setup.exe` (ou `CapturaJa-Setup-X.Y.Z.exe`) na página de releases — ele baixa a versão mais nova direto do GitHub, pelo manifesto da release, com conferência de tamanho e SHA-256, sem baixar de novo arquivo que já está igual no computador.
 2. Execute e siga o instalador (visual moderno, em português).
 3. Pronto: o ícone fica na bandeja e o Print Screen já é do CapturaJá.
-4. Nas atualizações automáticas seguintes, o programa puxa do GitHub apenas os arquivos novos ou alterados (sem baixar o `ffmpeg.exe` de novo quando não muda).
+4. Nas atualizações seguintes, o programa puxa do GitHub apenas os arquivos novos ou alterados (sem baixar o `ffmpeg.exe` de novo quando não muda).
 
 ## Desinstalação
 
@@ -62,4 +68,4 @@ não existir.
 
 ## Versão
 
-2.5.0
+2.5.1

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
@@ -20,61 +22,37 @@ public enum UpdateCheckStatus { UpToDate, UpdateAvailable, Offline, GitHubError 
 public sealed record UpdateCheckResult(UpdateCheckStatus Status, UpdateInfo? Info = null, string? Detail = null);
 
 /// <summary>
-/// Verifica releases do GitHub diegovansavis/capturaja e baixa apenas os arquivos
-/// novos ou alterados (tamanho + SHA-256) com base em manifest.json.
+/// Verifica a versão mais nova direto no manifest.json da release mais nova do
+/// GitHub (diegovansavis/capturaja), sem usar a API do GitHub, cujo limite de
+/// requisições bloquearia a checagem frequente. Baixa apenas os arquivos novos
+/// ou alterados (tamanho + SHA-256), preservando o resto da instalação.
 /// </summary>
 public static class UpdateService
 {
     private const string Repo = "diegovansavis/capturaja";
+    private const string ManifestUrl = "https://github.com/" + Repo + "/releases/latest/download/manifest.json";
+    private const string DownloadPrefix = "https://github.com/" + Repo + "/releases/download/";
     private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8C4E1A2B-9D3F-4E5A-B7C6-1D2E3F4A5B6C}_is1";
 
     private static Version Normalize(Version v) =>
         new(v.Major, v.Minor, Math.Max(v.Build, 0), Math.Max(v.Revision, 0));
 
+    // Fonte única: a versão vem do próprio executável (Program.AppVersion).
     public static Version CurrentVersion { get; } = Normalize(Version.Parse(Program.AppVersion));
 
     public static string CurrentVersionText =>
         $"{CurrentVersion.Major}.{CurrentVersion.Minor}.{CurrentVersion.Build}";
 
-    private static readonly string MarkerPath = Path.Combine(Program.DataDir, "update-tried.txt");
-    private static readonly TimeSpan RetryWindow = TimeSpan.FromHours(6);
-
-    public static bool WasTriedRecently(string key)
-    {
-        try
-        {
-            string[] parts = File.ReadAllText(MarkerPath).Trim().Split('|');
-            return parts.Length == 2 && parts[0] == key
-                && DateTime.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.RoundtripKind, out var when)
-                && DateTime.UtcNow - when.ToUniversalTime() < RetryWindow;
-        }
-        catch { return false; }
-    }
-
-    public static void MarkTried(string key)
-    {
-        try
-        {
-            Directory.CreateDirectory(Program.DataDir);
-            File.WriteAllText(MarkerPath,
-                key + "|" + DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
-        }
-        catch { }
-    }
-
-    private static bool TryParseTag(string tag, out Version version)
+    private static bool TryParseVersion(string text, out Version version)
     {
         version = new Version(0, 0, 0, 0);
-        string t = (tag ?? "").Trim().TrimStart('v', 'V');
+        string t = (text ?? "").Trim().TrimStart('v', 'V');
         int dash = t.IndexOfAny(new[] { '-', '+' });
         if (dash >= 0) t = t[..dash];
         if (!Version.TryParse(t, out var v)) return false;
         version = Normalize(v);
         return true;
     }
-
-    private static bool IsNewer(Version candidate) => candidate > CurrentVersion;
 
     private static bool IsOffline(HttpRequestException ex) => ex.StatusCode is null;
 
@@ -84,20 +62,28 @@ public static class UpdateService
     private static UpdateCheckResult GitHubError(string detail) =>
         new(UpdateCheckStatus.GitHubError, null, detail);
 
-    private static List<string> ParseNotes(string? text)
+    /// <summary>Notas sempre numeradas, mesmo se o manifesto vier sem número.</summary>
+    private static List<string> ParseNotes(IEnumerable<string?> rawLines)
     {
         var lines = new List<string>();
-        if (string.IsNullOrWhiteSpace(text)) return lines;
-        foreach (string raw in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        foreach (string? raw in rawLines)
         {
-            string line = raw.Trim();
-            if (line.Length == 0) continue;
-            if (line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal))
-                line = line[2..].Trim();
-            if (line.Length > 0) lines.Add(line);
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            foreach (string part in raw.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+            {
+                string line = part.Trim();
+                if (line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal))
+                    line = line[2..].Trim();
+                // Tira uma numeração que já veio pronta para renumerar sem duplicar.
+                int i = 0;
+                while (i < line.Length && char.IsDigit(line[i])) i++;
+                if (i > 0 && i < line.Length && (line[i] == '.' || line[i] == ')'))
+                    line = line[(i + 1)..].Trim();
+                if (line.Length > 0) lines.Add(line);
+            }
         }
         if (lines.Count > 12) lines = lines.GetRange(0, 12);
-        return lines;
+        return lines.Select((line, idx) => $"{idx + 1}. {line}").ToList();
     }
 
     public static async Task<UpdateCheckResult> CheckAsync(CancellationToken ct = default)
@@ -106,93 +92,31 @@ public static class UpdateService
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("CapturaJa-Updater");
-
-            string? manifestUrl = null;
-            Version? ver = null;
-            string tag = "";
-            string notesBody = "";
-
-            try
-            {
-                http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-                string json = await http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases/latest", ct);
-                using var doc = JsonDocument.Parse(json);
-                var root = doc.RootElement;
-                if (root.TryGetProperty("draft", out var draft) && draft.GetBoolean())
-                    return new(UpdateCheckStatus.UpToDate);
-                if (root.TryGetProperty("prerelease", out var pre) && pre.GetBoolean())
-                    return new(UpdateCheckStatus.UpToDate);
-                if (!root.TryGetProperty("tag_name", out var tg) || tg.ValueKind != JsonValueKind.String)
-                    return GitHubError("O GitHub respondeu sem a versão mais nova.");
-                tag = tg.GetString() ?? "";
-                if (!TryParseTag(tag, out var v))
-                    return GitHubError("O GitHub informou uma versão inválida: " + tag);
-                if (!IsNewer(v))
-                    return new(UpdateCheckStatus.UpToDate);
-                ver = v;
-                if (root.TryGetProperty("body", out var bodyEl) && bodyEl.ValueKind == JsonValueKind.String)
-                    notesBody = bodyEl.GetString() ?? "";
-                if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var a in assets.EnumerateArray())
-                    {
-                        string name = a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                        if (string.Equals(name, "manifest.json", StringComparison.OrdinalIgnoreCase))
-                        {
-                            manifestUrl = a.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
-                            break;
-                        }
-                    }
-                }
-                if (string.IsNullOrWhiteSpace(manifestUrl))
-                    return GitHubError("A versão " + tag + " ainda não tem manifesto de atualização.");
-            }
-            catch (HttpRequestException)
-            {
-                // API do GitHub pode estar limitada ou fora do ar; tenta o caminho público de releases.
-                http.DefaultRequestHeaders.Accept.Clear();
-                try
-                {
-                    using var req = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{Repo}/releases/latest");
-                    using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-                    if (!resp.IsSuccessStatusCode)
-                        return GitHubError($"O GitHub respondeu {(int)resp.StatusCode} ao consultar a versão mais nova.");
-                    string path = resp.RequestMessage?.RequestUri?.AbsolutePath ?? "";
-                    const string marker = "/releases/tag/";
-                    int idx = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-                    if (idx < 0)
-                        return GitHubError("O GitHub não informou a versão mais nova.");
-                    tag = Uri.UnescapeDataString(path[(idx + marker.Length)..].Trim('/'));
-                    if (!TryParseTag(tag, out var v))
-                        return GitHubError("O GitHub informou uma versão inválida: " + tag);
-                    if (!IsNewer(v))
-                        return new(UpdateCheckStatus.UpToDate);
-                    ver = v;
-                    manifestUrl = $"https://github.com/{Repo}/releases/download/{Uri.EscapeDataString(tag)}/manifest.json";
-                }
-                catch (HttpRequestException webEx)
-                {
-                    if (IsOffline(webEx)) return Offline(webEx.Message);
-                    return GitHubError($"O GitHub respondeu {(webEx.StatusCode is { } code ? ((int)code).ToString() : "erro")} ao consultar a versão mais nova.");
-                }
-            }
-
-            if (ver == null || string.IsNullOrWhiteSpace(manifestUrl))
-                return GitHubError("O GitHub não informou o manifesto de atualização.");
+            http.DefaultRequestHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true };
 
             string mJson;
             try
             {
-                mJson = await http.GetStringAsync(manifestUrl, ct);
+                mJson = await http.GetStringAsync(ManifestUrl, ct);
             }
-            catch (HttpRequestException mEx)
+            catch (HttpRequestException ex)
             {
-                if (IsOffline(mEx)) return Offline(mEx.Message);
-                return GitHubError($"O GitHub respondeu {(mEx.StatusCode is { } code ? ((int)code).ToString() : "erro")} ao baixar o manifesto.");
+                if (IsOffline(ex)) return Offline(ex.Message);
+                return GitHubError($"O GitHub respondeu {(int)ex.StatusCode!} ao consultar a versão mais nova.");
             }
 
             using var mDoc = JsonDocument.Parse(mJson);
             var mRoot = mDoc.RootElement;
+
+            string versionText = mRoot.TryGetProperty("version", out var verEl)
+                && verEl.ValueKind == JsonValueKind.String
+                ? verEl.GetString() ?? ""
+                : "";
+            if (!TryParseVersion(versionText, out var ver))
+                return GitHubError("O manifesto de atualização do GitHub está sem versão válida.");
+            if (ver <= CurrentVersion)
+                return new(UpdateCheckStatus.UpToDate);
+
             string exeName = mRoot.TryGetProperty("exe", out var ex) && ex.ValueKind == JsonValueKind.String
                 ? ex.GetString() ?? "CapturaJa.exe"
                 : "CapturaJa.exe";
@@ -207,22 +131,26 @@ public static class UpdateService
                 long size = f.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var s) ? s : 0;
                 string sha = f.TryGetProperty("sha256", out var sh) ? sh.GetString() ?? "" : "";
                 string url = f.TryGetProperty("url", out var u) ? u.GetString() ?? "" : "";
-                if (name.Length == 0 || size <= 0 || sha.Length != 64 || url.Length == 0) continue;
+                // Só arquivo simples da própria release: nada de caminho ou endereço estranho.
+                if (name.Length == 0 || name != Path.GetFileName(name) || size <= 0
+                    || sha.Length != 64 || !url.StartsWith(DownloadPrefix, StringComparison.Ordinal))
+                    continue;
                 list.Add(new ManifestFile(name, size, sha, url));
                 totalSize += size;
             }
-            if (list.Count == 0)
+            if (list.Count == 0 || !list.Any(f => string.Equals(f.Name, exeName, StringComparison.OrdinalIgnoreCase)))
                 return GitHubError("O manifesto de atualização do GitHub não tem arquivos válidos.");
 
-            var notes = ParseNotes(notesBody);
-            if (notes.Count == 0 && mRoot.TryGetProperty("notes", out var notesEl) && notesEl.ValueKind == JsonValueKind.Array)
+            var rawNotes = new List<string?>();
+            if (mRoot.TryGetProperty("notes", out var notesEl) && notesEl.ValueKind == JsonValueKind.Array)
             {
                 foreach (var n in notesEl.EnumerateArray())
                     if (n.ValueKind == JsonValueKind.String)
-                        notes.AddRange(ParseNotes(n.GetString()));
+                        rawNotes.Add(n.GetString());
             }
+            string tag = "v" + $"{ver.Major}.{ver.Minor}.{ver.Build}";
             return new(UpdateCheckStatus.UpdateAvailable,
-                new UpdateInfo(ver, tag, exeName, list, totalSize, notes));
+                new UpdateInfo(ver, tag, exeName, list, totalSize, ParseNotes(rawNotes)));
         }
         catch (OperationCanceledException)
         {
@@ -231,12 +159,12 @@ public static class UpdateService
         catch (HttpRequestException ex)
         {
             if (IsOffline(ex)) return Offline(ex.Message);
-            Program.LogError("Verificação de atualização falhou", ex);
-            return GitHubError($"O GitHub respondeu {(ex.StatusCode is { } code ? ((int)code).ToString() : "erro")}.");
+            return GitHubError($"O GitHub respondeu {(int)ex.StatusCode!} ao consultar a versão mais nova.");
         }
         catch (Exception ex)
         {
-            Program.LogError("Verificação de atualização falhou", ex);
+            // Quem chama decide o log, resumindo repetição: checagem frequente
+            // não pode encher o log com o mesmo erro a cada 30 segundos.
             return GitHubError(ex.Message);
         }
     }
@@ -278,34 +206,54 @@ public static class UpdateService
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("CapturaJa-Updater");
 
-        long doneAll = 0;
+        long doneBeforeFile = 0;
         byte[] buf = new byte[262144];
         foreach (var f in toDownload)
         {
             string dest = Path.Combine(stagingDir, f.Name);
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            using (var resp = await http.GetAsync(f.Url, HttpCompletionOption.ResponseHeadersRead, ct))
+            Exception? lastError = null;
+            for (int attempt = 1; attempt <= 3; attempt++)
             {
-                resp.EnsureSuccessStatusCode();
-                await using var src = await resp.Content.ReadAsStreamAsync(ct);
-                await using var dst = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true);
-                int read;
-                while ((read = await src.ReadAsync(buf, ct)) > 0)
+                try
                 {
-                    await dst.WriteAsync(buf.AsMemory(0, read), ct);
-                    doneAll += read;
-                    progress?.Report((doneAll, bytesToDownload > 0 ? bytesToDownload : doneAll));
+                    long doneThisFile = 0;
+                    using (var resp = await http.GetAsync(f.Url, HttpCompletionOption.ResponseHeadersRead, ct))
+                    {
+                        resp.EnsureSuccessStatusCode();
+                        await using var src = await resp.Content.ReadAsStreamAsync(ct);
+                        await using var dst = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true);
+                        int read;
+                        while ((read = await src.ReadAsync(buf, ct)) > 0)
+                        {
+                            await dst.WriteAsync(buf.AsMemory(0, read), ct);
+                            doneThisFile += read;
+                            progress?.Report((doneBeforeFile + doneThisFile,
+                                bytesToDownload > 0 ? bytesToDownload : doneBeforeFile + doneThisFile));
+                        }
+                    }
+                    var fi = new FileInfo(dest);
+                    string actual;
+                    await using (var fs = new FileStream(dest, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true))
+                        actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct));
+                    if (fi.Length != f.Size || !string.Equals(actual, f.Sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"Integridade do arquivo {f.Name} não confere");
+                    lastError = null;
+                    break;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    lastError = ex;
+                    if (attempt < 3)
+                        await Task.Delay(TimeSpan.FromSeconds(attempt * 2), ct);
                 }
             }
-            var fi = new FileInfo(dest);
-            string actual;
-            await using (var fs = new FileStream(dest, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true))
-                actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct));
-            if (fi.Length != f.Size || !string.Equals(actual, f.Sha256, StringComparison.OrdinalIgnoreCase))
+            if (lastError != null)
             {
                 try { Directory.Delete(stagingDir, true); } catch { }
-                throw new InvalidDataException($"Integridade do arquivo {f.Name} não confere");
+                throw lastError;
             }
+            doneBeforeFile += f.Size;
+            progress?.Report((doneBeforeFile, bytesToDownload > 0 ? bytesToDownload : doneBeforeFile));
         }
 
         return stagingDir;
@@ -336,10 +284,19 @@ public static class UpdateService
         string appDir = Path.GetDirectoryName(relaunch) ?? AppContext.BaseDirectory;
         string workDir = Path.GetDirectoryName(stagingDir) ?? Path.GetTempPath();
         string batch = Path.Combine(workDir, "capturaja-update.cmd");
+        // Copia só os arquivos baixados (novos/alterados) por cima da instalação,
+        // tentando de novo enquanto o executável antigo ainda estiver fechando.
+        // Configurações, log e arquivos iguais (como o ffmpeg) não são tocados.
         string content =
             "@echo off\r\n" +
-            "ping -n 3 127.0.0.1 >nul\r\n" +
+            "set /a tries=0\r\n" +
+            ":copy\r\n" +
+            "ping -n 2 127.0.0.1 >nul\r\n" +
             "xcopy /Y /I /E \"%CAPTURAJA_STAGE%\\*\" \"%CAPTURAJA_APP%\\\" >nul\r\n" +
+            "if not errorlevel 1 goto done\r\n" +
+            "set /a tries+=1\r\n" +
+            "if %tries% lss 10 goto copy\r\n" +
+            ":done\r\n" +
             "rmdir /S /Q \"%CAPTURAJA_STAGE%\" >nul 2>&1\r\n" +
             "start \"\" \"%CAPTURAJA_RELAUNCH%\"\r\n" +
             "del /f /q \"%~f0\" >nul 2>&1\r\n";

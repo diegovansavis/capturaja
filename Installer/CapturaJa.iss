@@ -48,6 +48,9 @@ Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDesc
 Name: "autostart"; Description: "Iniciar com o Windows"; GroupDescription: "Atalhos:"; Flags: checkedonce
 
 [Code]
+// Instalador pequeno: baixa a versão mais nova direto do manifesto da release
+// (sem API do GitHub, que tem limite de requisições), confere tamanho e
+// SHA-256, e não baixa de novo arquivo que já está igual na pasta do programa.
 // Print Screen do Windows: desligamos a opção "usar Print Screen para recorte"
 // para a nossa tecla funcionar, e guardamos o valor original para restaurar
 // na desinstalação (Programas e Recursos ou LimpaApp — mesmo desinstalador).
@@ -57,12 +60,13 @@ var
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  ScriptPath, PsCmd, StatusPath, StatusText: String;
+  ScriptPath, PsCmd, StatusPath, StatusText, AppDir: String;
   StatusRaw: AnsiString;
   ResultCode: Integer;
 begin
   Result := '';
   StagingDir := ExpandConstant('{tmp}\cj_stage');
+  AppDir := ExpandConstant('{app}');
   ForceDirectories(StagingDir);
   ScriptPath := ExpandConstant('{tmp}\cj_fetch.ps1');
   StatusPath := ExpandConstant('{tmp}\cj_fetch_status.txt');
@@ -84,14 +88,14 @@ begin
     '  return "github"' + #13#10 +
     '}' + #13#10 +
     'try {' + #13#10 +
-    '  $hdr = @{ "User-Agent" = "CapturaJa-Installer"; "Accept" = "application/vnd.github+json" }' + #13#10 +
-    '  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/diegovansavis/capturaja/releases/latest" -Headers $hdr -TimeoutSec 15' + #13#10 +
-    '  $mAsset = $rel.assets | Where-Object { $_.name -eq "manifest.json" } | Select-Object -First 1' + #13#10 +
-    '  if (-not $mAsset) { throw "manifest_missing" }' + #13#10 +
-    '  $manifest = Invoke-RestMethod -Uri $mAsset.browser_download_url -Headers $hdr -TimeoutSec 15' + #13#10 +
+    '  $hdr = @{ "User-Agent" = "CapturaJa-Installer" }' + #13#10 +
+    '  $manifest = Invoke-RestMethod -Uri "https://github.com/diegovansavis/capturaja/releases/latest/download/manifest.json" -Headers $hdr -TimeoutSec 15' + #13#10 +
     '  if (-not $manifest.files) { throw "manifest_missing" }' + #13#10 +
     '  $stage = "' + StagingDir + '"' + #13#10 +
+    '  $appDir = "' + AppDir + '"' + #13#10 +
     '  foreach ($f in $manifest.files) {' + #13#10 +
+    '    $existing = Join-Path $appDir $f.name' + #13#10 +
+    '    if ((Test-Path $existing) -and ((Get-Item $existing).Length -eq [int64]$f.size) -and ((Get-FileHash $existing -Algorithm SHA256).Hash.ToLower() -eq $f.sha256.ToLower())) { continue }' + #13#10 +
     '    $dst = Join-Path $stage $f.name' + #13#10 +
     '    New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null' + #13#10 +
     '    Invoke-WebRequest -Uri $f.url -OutFile $dst -UseBasicParsing -TimeoutSec 120' + #13#10 +
@@ -143,7 +147,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     ForceDirectories(ExpandConstant('{app}'));
-    PsCopy := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Copy-Item -Path ''' + StagingDir + '\*'' -Destination ''' + ExpandConstant('{app}') + ''' -Recurse -Force; Remove-Item -Path ''' + StagingDir + ''' -Recurse -Force -ErrorAction SilentlyContinue"';
+    PsCopy := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Copy-Item -Path ''' + StagingDir + '\*'' -Destination ''' + ExpandConstant('{app}') + ''' -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item -Path ''' + StagingDir + ''' -Recurse -Force -ErrorAction SilentlyContinue"';
     Exec('powershell.exe', PsCopy, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     if WizardSilent() then
     begin

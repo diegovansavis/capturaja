@@ -11,7 +11,9 @@ namespace CapturaJa;
 
 /// <summary>
 /// Ícone da bandeja + menu + interceptação global de Print Screen e Win+Shift+S
-/// + atualização automática silenciosa (sem interromper captura/gravação em andamento).
+/// + atualização reconhecida sozinha: checagem leve a cada 30 segundos direto
+/// no manifesto da release, aviso na bandeja e item Atualizar agora no menu,
+/// sem interromper captura/gravação em andamento e sem botão "Depois".
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
@@ -21,6 +23,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _pendingTimer;
     private readonly System.Windows.Forms.Timer _startTimer;
     private readonly System.Windows.Forms.Control _marshal = new();
+    private readonly ToolStripMenuItem _updateItem;
     private readonly ToolStripMenuItem _stopItem;
     private readonly ToolStripSeparator _stopSep;
     private readonly ToolStripMenuItem _captureItem;
@@ -30,6 +33,8 @@ internal sealed class TrayApp : ApplicationContext
     private bool _updateRunning;
     private bool _updateDialogOpen;
     private UpdateInfo? _pendingUpdate;
+    private string? _notifiedTag;
+    private string? _lastGitHubLog;
 
     internal static TrayApp? Current { get; private set; }
 
@@ -45,8 +50,14 @@ internal sealed class TrayApp : ApplicationContext
             Text = "CapturaJá",
             Visible = true
         };
+        _tray.BalloonTipClicked += (_, _) => OpenUpdateDialog();
 
         var menu = new ContextMenuStrip();
+        _updateItem = new ToolStripMenuItem("Atualizar agora", null, (_, _) => OpenUpdateDialog())
+        {
+            Visible = false
+        };
+        menu.Items.Add(_updateItem);
         _stopItem = new ToolStripMenuItem("Parar gravação", null, (_, _) => _activeRecording?.RequestStopFromExternal());
         _stopItem.Visible = false;
         menu.Items.Add(_stopItem);
@@ -83,18 +94,21 @@ internal sealed class TrayApp : ApplicationContext
         _hook = new HotkeyHook(_marshal, OnCaptureHotkey);
         _hook.Install();
 
-        _updateTimer = new System.Windows.Forms.Timer { Interval = 15 * 60 * 1000 };
+        // Checagem frequente e leve: o manifesto tem poucos KB e não usa a API
+        // do GitHub, então 30 segundos reconhece a versão nova quase na hora
+        // sem pesar nem estourar limite de requisições.
+        _updateTimer = new System.Windows.Forms.Timer { Interval = 30 * 1000 };
         _updateTimer.Tick += (_, _) => CheckUpdate(false);
         _updateTimer.Start();
 
-        // Atualização pendente espera a captura/gravação em andamento terminar.
+        // Aviso de atualização pendente espera a captura/gravação terminar.
         _pendingTimer = new System.Windows.Forms.Timer { Interval = 3000 };
-        _pendingTimer.Tick += (_, _) => ProcessPendingUpdate();
+        _pendingTimer.Tick += (_, _) => NotifyPendingIfFree();
         _pendingTimer.Start();
 
-        // Primeira verificação de atualização pouco depois de abrir.
+        // Primeira verificação logo depois de abrir.
         // Fica em campo: se fosse variável local, o GC podia coletar o timer antes do primeiro tick.
-        _startTimer = new System.Windows.Forms.Timer { Interval = 6000 };
+        _startTimer = new System.Windows.Forms.Timer { Interval = 2000 };
         _startTimer.Tick += (_, _) =>
         {
             _startTimer.Stop();
@@ -107,6 +121,12 @@ internal sealed class TrayApp : ApplicationContext
     {
         try
         {
+            // Versão nova esperando: atualizar vem antes de capturar (sem Depois).
+            if (_pendingUpdate != null && _activeRecording == null)
+            {
+                OpenUpdateDialog();
+                return;
+            }
             // Se já tem opções aberta (Print Screen apertado de novo), só traz pra frente.
             foreach (Form open in Application.OpenForms)
                 if (open is OptionsForm existing)
@@ -128,6 +148,11 @@ internal sealed class TrayApp : ApplicationContext
     {
         try
         {
+            if (_pendingUpdate != null && _activeRecording == null)
+            {
+                OpenUpdateDialog();
+                return;
+            }
             using var f = new RecordingForm();
             f.ShowDialog();
         }
@@ -146,6 +171,12 @@ internal sealed class TrayApp : ApplicationContext
 
     internal void CheckUpdate(bool manual)
     {
+        // Já sabe que tem versão nova: verificar na mão abre direto a atualização.
+        if (manual && _pendingUpdate != null)
+        {
+            OpenUpdateDialog();
+            return;
+        }
         if (_updateRunning || _updateDialogOpen) return;
         _updateRunning = true;
         Task.Run(async () =>
@@ -155,33 +186,53 @@ internal sealed class TrayApp : ApplicationContext
                 var result = await UpdateService.CheckAsync();
                 if (result.Status == UpdateCheckStatus.UpToDate)
                 {
+                    _lastGitHubLog = null;
+                    ShowOnUi(() =>
+                    {
+                        _pendingUpdate = null;
+                        _notifiedTag = null;
+                        _updateItem.Visible = false;
+                    });
                     if (manual)
                         Notify("CapturaJá está atualizado (" + Program.AppVersion + ").");
                     return;
                 }
                 if (result.Status == UpdateCheckStatus.Offline)
                 {
-                    // Sem internet: segue funcionando e o timer tenta de novo sozinho.
+                    // Sem internet: segue funcionando e tenta de novo sozinho em 30s.
                     if (manual)
                         Notify("Sem internet para verificar atualização. Vou tentar de novo sozinho.");
                     return;
                 }
                 if (result.Status == UpdateCheckStatus.GitHubError)
                 {
-                    Program.LogError("GitHub recusou a verificação de atualização: " + result.Detail);
+                    // Log só de erro de verdade, uma vez por erro: resposta
+                    // esperada do GitHub (403/404/429) e repetição não entram.
+                    string detail = result.Detail ?? "";
+                    bool expected = detail.Contains(" 403") || detail.Contains(" 404") || detail.Contains(" 429");
+                    if (!expected && detail != _lastGitHubLog)
+                    {
+                        _lastGitHubLog = detail;
+                        Program.LogError("GitHub recusou a verificação de atualização: " + detail);
+                    }
                     if (manual)
                         Notify("Não consegui verificar atualização no GitHub agora. Vou tentar de novo sozinho.");
                     return;
                 }
                 var info = result.Info;
                 if (info == null) return;
-                // Instalação que falhou não repete em loop pela verificação automática.
-                if (!manual && UpdateService.WasTriedRecently(UpdateService.CurrentVersionText + "->" + info.Tag))
-                    return;
+                _lastGitHubLog = null;
                 ShowOnUi(() =>
                 {
+                    bool isNewTag = _pendingUpdate?.Tag != info.Tag;
                     _pendingUpdate = info;
-                    ProcessPendingUpdate();
+                    _updateItem.Text = "Atualizar agora (versão "
+                        + $"{info.Version.Major}.{info.Version.Minor}.{info.Version.Build})";
+                    _updateItem.Visible = true;
+                    if (manual)
+                        OpenUpdateDialog();
+                    else if (isNewTag)
+                        NotifyPendingIfFree();
                 });
             }
             catch (Exception ex)
@@ -196,17 +247,44 @@ internal sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>
-    /// Mostra a atualização só quando não tem captura/gravação aberta na frente.
+    /// Avisa na bandeja uma vez por versão, só quando não tem captura nem
+    /// gravação em andamento. O item Atualizar agora fica no menu até atualizar.
     /// </summary>
-    private void ProcessPendingUpdate()
+    private void NotifyPendingIfFree()
     {
-        if (_updateDialogOpen || _pendingUpdate == null) return;
+        if (_pendingUpdate == null || _updateDialogOpen) return;
+        if (_notifiedTag == _pendingUpdate.Tag) return;
+        if (_activeRecording != null) return;
         foreach (Form open in Application.OpenForms)
         {
             if (open.Visible && open is not BlockUpdateForm) return;
         }
+        _notifiedTag = _pendingUpdate.Tag;
+        var v = _pendingUpdate.Version;
+        Notify($"Versão {v.Major}.{v.Minor}.{v.Build} disponível. Clique aqui para atualizar.", 8000);
+    }
+
+    /// <summary>
+    /// Abre a tela de atualização (notas numeradas + Atualizar agora), sem
+    /// interromper seleção de área/janela nem gravação em andamento.
+    /// </summary>
+    private void OpenUpdateDialog()
+    {
+        if (_updateDialogOpen || _pendingUpdate == null) return;
+        if (_activeRecording != null)
+        {
+            Notify("Atualização esperando a gravação terminar.");
+            return;
+        }
+        foreach (Form open in Application.OpenForms)
+        {
+            if (open.Visible && (open is SelectionOverlay || open is RecordingForm))
+            {
+                Notify("Atualização esperando a captura terminar.");
+                return;
+            }
+        }
         var info = _pendingUpdate;
-        _pendingUpdate = null;
         _updateDialogOpen = true;
         try
         {
@@ -263,11 +341,12 @@ internal sealed class TrayApp : ApplicationContext
         _recordItem.Enabled = true;
         _exitItem.Enabled = true;
         try { _tray.Text = "CapturaJá"; } catch { }
+        NotifyPendingIfFree();
     }
 
-    internal void Notify(string text)
+    internal void Notify(string text, int timeoutMs = 2500)
     {
-        try { _tray.ShowBalloonTip(2500, Program.AppName, text, ToolTipIcon.Info); }
+        try { _tray.ShowBalloonTip(timeoutMs, Program.AppName, text, ToolTipIcon.Info); }
         catch { }
     }
 
