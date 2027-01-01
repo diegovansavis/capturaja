@@ -37,6 +37,7 @@ internal sealed class RecordingForm : CardForm
     private Process? _ffmpeg;
     private StreamWriter? _stdin;
     private string? _outPath;
+    private int? _ffmpegExitCode;
     private bool _recording;
     private bool _stopping;
     private bool _starting;
@@ -370,20 +371,23 @@ internal sealed class RecordingForm : CardForm
         var ff = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
         if (!File.Exists(ff))
         {
-            Program.LogError("ffmpeg.exe não encontrado em " + ff);
+            Program.LogError("ffmpeg.exe não encontrado junto ao programa.");
             MessageBox.Show("O gravador (ffmpeg.exe) não foi encontrado junto ao programa.\nReinstale o CapturaJá.", Program.AppName);
             return;
         }
 
         _starting = true;
+        _ffmpegExitCode = null;
         _statusReset.Stop();
         bool started = false;
         try
         {
             SaveSettings();
             Directory.CreateDirectory(Program.VideosDir);
+            // Nome único (milissegundos + trecho do GUID): nunca sobrescreve outro vídeo.
             _outPath = Path.Combine(Program.VideosDir,
-                "CapturaJa_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".mp4");
+                "CapturaJa_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff")
+                + "_" + Guid.NewGuid().ToString("N")[..8] + ".mp4");
 
             var s = SelectedScreen();
             var b = s.Bounds;
@@ -414,7 +418,8 @@ internal sealed class RecordingForm : CardForm
                     $"-video_size {b.Width}x{b.Height} -draw_mouse 1 -i desktop ";
             }
             // O filtro de escala roda antes do codificador, então o arquivo já sai em 720p ou 1080p.
-            var args = "-y -hide_banner -loglevel error " + inputArgs +
+            // -n: se o arquivo já existir, o ffmpeg para em vez de sobrescrever.
+            var args = "-n -hide_banner -loglevel error " + inputArgs +
                 $"-vf \"{filter}\" " +
                 $"-c:v libx264 {BuildQualityArgs()} -pix_fmt yuv420p -movflags +faststart " +
                 "\"" + _outPath + "\"";
@@ -436,8 +441,12 @@ internal sealed class RecordingForm : CardForm
             {
                 if (!string.IsNullOrWhiteSpace(e.Data)) Program.LogError("ffmpeg: " + e.Data);
             };
-            _ffmpeg.Exited += (_, _) =>
+            _ffmpeg.Exited += (sender, _) =>
             {
+                if (sender is Process exited)
+                {
+                    try { _ffmpegExitCode = exited.ExitCode; } catch { }
+                }
                 if (!_recording) return;
                 try
                 {
@@ -451,7 +460,8 @@ internal sealed class RecordingForm : CardForm
                         TrayApp.Current?.EndRecordingSession();
                         RestoreMainAfterRecording();
                         FinishUi();
-                        Program.LogError("ffmpeg encerrou sozinho durante a gravação.");
+                        Program.LogError("ffmpeg encerrou sozinho durante a gravação (código "
+                            + (_ffmpegExitCode?.ToString() ?? "desconhecido") + ").");
                         MessageBox.Show(this, "A gravação parou sozinha.\nVeja o log para detalhes.", Program.AppName);
                     }));
                 }
@@ -617,6 +627,8 @@ internal sealed class RecordingForm : CardForm
         }
         catch (Exception ex) { Program.LogError("Falha ao parar ffmpeg", ex); }
 
+        // Guarda o código de saída: sucesso só com 0 (conferido no ShowSaved).
+        try { if (ff != null && ff.HasExited) _ffmpegExitCode = ff.ExitCode; } catch { }
         Cleanup();
         CloseControl();
         TrayApp.Current?.EndRecordingSession();
@@ -647,15 +659,94 @@ internal sealed class RecordingForm : CardForm
         _info.Text = "Pronto para gravar.";
     }
 
+    /// <summary>
+    /// Confere o MP4 de verdade: tamanho mínimo e caixas ftyp (primeira),
+    /// moov e mdat inteiras dentro do arquivo. Só lê os cabeçalhos.
+    /// </summary>
+    private static bool IsValidMp4(string path, out string reason)
+    {
+        reason = "";
+        try
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists) { reason = "arquivo ausente"; return false; }
+            if (fi.Length < 1000) { reason = "arquivo muito pequeno"; return false; }
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            long offset = 0;
+            bool first = true, hasFtyp = false, hasMoov = false, hasMdat = false;
+            byte[] header = new byte[16];
+            while (offset < fs.Length)
+            {
+                if (fs.Length - offset < 8) { reason = "arquivo truncado"; return false; }
+                fs.Position = offset;
+                fs.ReadExactly(header, 0, 8);
+                uint size32 = ((uint)header[0] << 24) | ((uint)header[1] << 16)
+                    | ((uint)header[2] << 8) | header[3];
+                string type = System.Text.Encoding.ASCII.GetString(header, 4, 4);
+                long headerSize = 8;
+                ulong boxSize;
+                if (size32 == 1)
+                {
+                    if (fs.Length - offset < 16) { reason = "arquivo truncado"; return false; }
+                    fs.ReadExactly(header, 8, 8);
+                    boxSize = 0;
+                    for (int i = 0; i < 8; i++) boxSize = (boxSize << 8) | header[8 + i];
+                    headerSize = 16;
+                }
+                else if (size32 == 0)
+                {
+                    boxSize = (ulong)(fs.Length - offset);
+                }
+                else
+                {
+                    boxSize = size32;
+                }
+                if (boxSize < (ulong)headerSize || boxSize > (ulong)(fs.Length - offset))
+                {
+                    reason = "arquivo truncado ou corrompido";
+                    return false;
+                }
+                if (first && type != "ftyp") { reason = "cabeçalho MP4 inválido"; return false; }
+                if (type == "ftyp") hasFtyp = true;
+                else if (type == "moov") hasMoov = true;
+                else if (type == "mdat") hasMdat = true;
+                first = false;
+                offset += (long)boxSize;
+            }
+            if (!hasFtyp || !hasMoov || !hasMdat)
+            {
+                reason = "MP4 incompleto (sem ftyp, moov ou mdat)";
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Program.LogError("Falha ao validar vídeo gravado", ex);
+            reason = "não consegui validar o arquivo";
+            return false;
+        }
+    }
+
     private void ShowSaved()
     {
-        if (_outPath == null || !File.Exists(_outPath) || new FileInfo(_outPath).Length < 1000)
+        bool exists = _outPath != null && File.Exists(_outPath);
+        string reason = "arquivo ausente";
+        bool valid = _outPath != null && IsValidMp4(_outPath, out reason);
+        // Sucesso só com ffmpeg saindo em 0 E MP4 válido; senão avisa e mantém o arquivo.
+        if (_ffmpegExitCode != 0 || !valid)
         {
-            Program.LogError("Gravação terminou sem arquivo de vídeo válido: " + (_outPath ?? "(sem caminho)"));
-            MessageBox.Show("Nenhum vídeo foi salvo.", Program.AppName);
+            string detail = valid ? "ffmpeg não terminou com sucesso" : reason;
+            Program.LogError("Gravação terminou inválida (ffmpeg código "
+                + (_ffmpegExitCode?.ToString() ?? "desconhecido") + "; " + detail
+                + "); arquivo mantido.");
+            MessageBox.Show(exists
+                ? "A gravação não foi concluída corretamente e o vídeo pode estar corrompido.\n"
+                    + "O arquivo foi mantido em Vídeos\\CapturaJa para você verificar."
+                : "Nenhum vídeo foi salvo.", Program.AppName);
             return;
         }
-        string path = _outPath;
+        string path = _outPath!;
         bool discarded = false;
         using (var f = new CardForm
         {
@@ -718,7 +809,7 @@ internal sealed class RecordingForm : CardForm
                 if (error == null && File.Exists(path))
                 {
                     error = "o arquivo continua na pasta";
-                    Program.LogError("Falha ao descartar vídeo: arquivo continua em " + path);
+                    Program.LogError("Falha ao descartar vídeo: arquivo continua na pasta.");
                 }
                 if (error != null)
                 {

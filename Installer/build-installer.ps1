@@ -29,21 +29,37 @@ dotnet publish $proj -c Release -r win-x64 --self-contained true `
     -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false -o $pub
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish falhou ($LASTEXITCODE)" }
 
-# ffmpeg: usa o essentials em ffmpeg_tmp; se nao existir, baixa o build essentials do gyan.dev
+# ffmpeg: usa o essentials em ffmpeg_tmp como esta; se nao existir, baixa a
+# versao FIXADA abaixo (a mesma do workflow, nunca o "latest" movel do
+# gyan.dev, que mudava o hash e forcava baixar ~110 MB de novo a cada
+# versao). Para trocar de proposito, mude o pin aqui e no workflow juntos e
+# apague a pasta ffmpeg_tmp. O gyan.dev so publica .sha256 dos arquivos
+# "latest", entao o zip versionado e conferido por tamanho esperado
+# (~87,8 MB na 7.1) e pela versao que o proprio ffmpeg.exe reporta.
+$ffmpegPinVersion = '7.1'
+$ffmpegPinUrl = 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-7.1-essentials_build.zip'
 $ffDir = Join-Path $here '..\ffmpeg_tmp'
 $ff = Join-Path $ffDir 'ffmpeg.exe'
 if (-not (Test-Path $ff)) {
-    Write-Host 'ffmpeg.exe nao encontrado; baixando ffmpeg essentials...'
+    Write-Host "ffmpeg.exe nao encontrado; baixando ffmpeg fixado $ffmpegPinVersion..."
     New-Item -ItemType Directory -Force -Path $ffDir | Out-Null
-    $zip = Join-Path $env:TEMP 'ffmpeg-release-essentials.zip'
-    Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $zip -UseBasicParsing
+    $zip = Join-Path $env:TEMP "ffmpeg-$ffmpegPinVersion-essentials_build.zip"
+    Invoke-WebRequest -Uri $ffmpegPinUrl -OutFile $zip -UseBasicParsing
+    $zipSize = (Get-Item $zip).Length
+    if ($zipSize -lt 80000000 -or $zipSize -gt 100000000) {
+        throw "Tamanho inesperado do zip do ffmpeg $ffmpegPinVersion : $zipSize bytes (esperado ~87,8 MB). Confira o pin."
+    }
     Expand-Archive -Path $zip -DestinationPath $ffDir -Force
     $inner = Get-ChildItem -Path $ffDir -Recurse -Filter ffmpeg.exe |
         Where-Object { $_.FullName -match 'essentials' } | Select-Object -First 1
     if (-not $inner) { $inner = Get-ChildItem -Path $ffDir -Recurse -Filter ffmpeg.exe | Select-Object -First 1 }
     if (-not $inner) { throw 'ffmpeg.exe nao encontrado dentro do zip baixado' }
     Copy-Item $inner.FullName $ff -Force
-    Remove-Item $zip -Force -ErrorAction SilentlyContinue
+    $verLine = (& $ff -version | Select-Object -First 1)
+    if ($verLine -notmatch "^ffmpeg version $([regex]::Escape($ffmpegPinVersion))(\s|[-.])") {
+        throw "ffmpeg baixado nao e a versao fixada $ffmpegPinVersion : $verLine"
+    }
+    try { Remove-Item $zip -Force } catch { }
 }
 Copy-Item $ff (Join-Path $pub 'ffmpeg.exe') -Force
 

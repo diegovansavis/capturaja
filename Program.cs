@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -66,8 +68,11 @@ internal static class Program
         Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "CapturaJa");
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        // Reaberto pelo atualizador quando a cópia falhou: avisa uma vez, sem loop.
+        bool updateFailed = Array.Exists(args,
+            a => string.Equals(a, "--update-failed", StringComparison.OrdinalIgnoreCase));
         bool created;
         using var mutex = new Mutex(true, MutexName, out created);
         if (!created)
@@ -86,7 +91,7 @@ internal static class Program
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new TrayApp());
+            Application.Run(new TrayApp(updateFailed));
         }
         catch (Exception ex)
         {
@@ -130,11 +135,12 @@ internal static class Program
         {
             if (!File.Exists(LogPath)) return "(sem erros registrados)";
             var text = File.ReadAllText(LogPath);
-            return string.IsNullOrWhiteSpace(text) ? "(sem erros registrados)" : text;
+            // Log antigo pode ter caminho pessoal: mascara ao ler/copiar.
+            return string.IsNullOrWhiteSpace(text) ? "(sem erros registrados)" : MaskSensitivePaths(text);
         }
         catch (Exception ex)
         {
-            return "Não consegui ler o log: " + ex.Message;
+            return "Não consegui ler o log: " + MaskSensitivePaths(ex.Message);
         }
     }
 
@@ -154,11 +160,76 @@ internal static class Program
                 File.Move(path, old);
             }
             File.AppendAllText(path,
-                DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  " + message + Environment.NewLine);
+                DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "  "
+                + MaskSensitivePaths(message) + Environment.NewLine);
         }
         catch { }
     }
 
     public static void LogError(string context, Exception ex)
         => LogError(context + ": " + ex);
+
+    /// <summary>
+    /// Mascara caminhos pessoais (perfil, AppData, Vídeos, Imagens, pasta do
+    /// programa e temp) em qualquer texto de log: mensagem, exceção e saída do
+    /// ffmpeg. Também cobre log antigo ou de outro perfil do Windows.
+    /// </summary>
+    public static string MaskSensitivePaths(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return text ?? "";
+        string masked = text;
+        var roots = new List<(string Root, string Token)>();
+        void Add(string? root, string token)
+        {
+            if (!string.IsNullOrWhiteSpace(root))
+                roots.Add((root.TrimEnd('\\', '/'), token));
+        }
+        Add(Path.GetTempPath(), "%TEMP%");
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "%LOCALAPPDATA%");
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "%APPDATA%");
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "%VIDEOS%");
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "%IMAGENS%");
+        Add(AppContext.BaseDirectory, "%PROGRAMA%");
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%");
+        Add(Environment.GetEnvironmentVariable("USERPROFILE"), "%USERPROFILE%");
+        Add(Environment.GetEnvironmentVariable("TEMP"), "%TEMP%");
+        Add(Environment.GetEnvironmentVariable("TMP"), "%TEMP%");
+        // Raiz mais longa primeiro: temp/AppData/Vídeos antes do perfil inteiro.
+        roots.Sort((a, b) => b.Root.Length.CompareTo(a.Root.Length));
+        foreach (var (root, token) in roots)
+        {
+            if (root.Length < 3) continue;
+            // Só troca a raiz inteira (não um prefixo de outra pasta/usuário).
+            string boundary = @"(?=[\\/]|\s|[""':;,\)\]]|$)";
+            masked = Regex.Replace(masked, Regex.Escape(root) + boundary, token,
+                RegexOptions.IgnoreCase);
+            masked = Regex.Replace(masked, Regex.Escape(root.Replace('\\', '/')) + boundary, token,
+                RegexOptions.IgnoreCase);
+        }
+        // Log antigo, outro perfil ou caminho vindo do ffmpeg.
+        masked = Regex.Replace(masked,
+            @"[A-Za-z]:[\\/]Users[\\/][^\\/\s""':;]+[\\/]AppData[\\/]Local[\\/]Temp",
+            "%TEMP%", RegexOptions.IgnoreCase);
+        masked = Regex.Replace(masked,
+            @"[A-Za-z]:[\\/]Users[\\/][^\\/\s""':;]+[\\/]AppData[\\/]Roaming",
+            "%APPDATA%", RegexOptions.IgnoreCase);
+        masked = Regex.Replace(masked,
+            @"[A-Za-z]:[\\/]Users[\\/][^\\/\s""':;]+[\\/]AppData[\\/]Local",
+            "%LOCALAPPDATA%", RegexOptions.IgnoreCase);
+        masked = Regex.Replace(masked,
+            @"[A-Za-z]:[\\/]Users[\\/][^\\/\s""':;]+[\\/](?:Videos|Vídeos)",
+            "%VIDEOS%", RegexOptions.IgnoreCase);
+        masked = Regex.Replace(masked,
+            @"[A-Za-z]:[\\/]Users[\\/][^\\/\s""':;]+[\\/](?:Pictures|Imagens)",
+            "%IMAGENS%", RegexOptions.IgnoreCase);
+        masked = Regex.Replace(masked,
+            @"[A-Za-z]:[\\/]Users[\\/][^\\/\s""':;]+",
+            "%USERPROFILE%", RegexOptions.IgnoreCase);
+        masked = Regex.Replace(masked, @"[A-Za-z]:[\\/]Windows[\\/]Temp",
+            "%TEMP%", RegexOptions.IgnoreCase);
+        masked = Regex.Replace(masked,
+            @"[A-Za-z]:[\\/]Program Files(?: \(x86\))?[\\/]CapturaJ[áa]",
+            "%PROGRAMA%", RegexOptions.IgnoreCase);
+        return masked;
+    }
 }

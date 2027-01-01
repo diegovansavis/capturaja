@@ -287,6 +287,9 @@ public static class UpdateService
         // Copia só os arquivos baixados (novos/alterados) por cima da instalação,
         // tentando de novo enquanto o executável antigo ainda estiver fechando.
         // Configurações, log e arquivos iguais (como o ffmpeg) não são tocados.
+        // Se a cópia falhar 10 vezes: NÃO apaga o staging (fica para tentar de
+        // novo) e reabre a versão antiga com --update-failed, para o app avisar
+        // uma vez e registrar no log sem caminho pessoal (aqui só variáveis).
         string content =
             "@echo off\r\n" +
             "set /a tries=0\r\n" +
@@ -296,10 +299,15 @@ public static class UpdateService
             "if not errorlevel 1 goto done\r\n" +
             "set /a tries+=1\r\n" +
             "if %tries% lss 10 goto copy\r\n" +
+            "goto failed\r\n" +
             ":done\r\n" +
             "rmdir /S /Q \"%CAPTURAJA_STAGE%\" >nul 2>&1\r\n" +
             "start \"\" \"%CAPTURAJA_RELAUNCH%\"\r\n" +
-            "del /f /q \"%~f0\" >nul 2>&1\r\n";
+            "exit /b 0\r\n" +
+            ":failed\r\n" +
+            "rem staging preservado para nova tentativa\r\n" +
+            "start \"\" \"%CAPTURAJA_RELAUNCH%\" --update-failed\r\n" +
+            "exit /b 1\r\n";
         File.WriteAllText(batch, content, System.Text.Encoding.ASCII);
         var psi = new System.Diagnostics.ProcessStartInfo
         {

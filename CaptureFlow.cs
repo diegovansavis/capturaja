@@ -42,11 +42,17 @@ internal static class CaptureFlow
         catch (Exception ex) { Program.LogError("Erro na captura de janela", ex); }
     }
 
-    public static void CaptureFull()
+    public static async void CaptureFull()
     {
-        var bounds = SelectionOverlay.VirtualScreen();
-        var bmp = Capture(bounds);
-        if (bmp != null) ShowResult(bmp);
+        try
+        {
+            // A janela de opções já foi escondida (Hide): espera ela sumir da tela.
+            await Task.Delay(180);
+            var bounds = SelectionOverlay.VirtualScreen();
+            var bmp = Capture(bounds);
+            if (bmp != null) ShowResult(bmp);
+        }
+        catch (Exception ex) { Program.LogError("Erro na captura de tela inteira", ex); }
     }
 
     private static Bitmap? Capture(Rectangle r)

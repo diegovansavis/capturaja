@@ -35,12 +35,20 @@ internal sealed class TrayApp : ApplicationContext
     private UpdateInfo? _pendingUpdate;
     private string? _notifiedTag;
     private string? _lastGitHubLog;
+    private bool _updateFailedNoticePending;
+    private bool _suppressNextPendingNotify;
 
     internal static TrayApp? Current { get; private set; }
 
-    public TrayApp()
+    public TrayApp(bool updateFailed = false)
     {
         Current = this;
+        _updateFailedNoticePending = updateFailed;
+        // Não repetir o balão de atualização logo depois do aviso de falha.
+        _suppressNextPendingNotify = updateFailed;
+        if (updateFailed)
+            Program.LogError("Atualização não conseguiu substituir os arquivos após 10 tentativas; "
+                + "versão anterior reaberta e arquivos baixados preservados.");
         // Força a criação do handle deste controle na thread da UI,
         // para o BeginInvoke funcionar quando o Task.Run terminar.
         _ = _marshal.Handle;
@@ -112,17 +120,48 @@ internal sealed class TrayApp : ApplicationContext
         _startTimer.Tick += (_, _) =>
         {
             _startTimer.Stop();
+            if (_updateFailedNoticePending)
+            {
+                _updateFailedNoticePending = false;
+                Notify("Não consegui concluir a atualização. A versão anterior foi reaberta "
+                    + "— tente de novo pelo menu da bandeja.", 8000);
+            }
             CheckUpdate(false);
         };
         _startTimer.Start();
+    }
+
+    private static T? FindOpenForm<T>() where T : Form
+    {
+        foreach (Form open in Application.OpenForms)
+            if (open is T found) return found;
+        return null;
     }
 
     public void ShowOptions()
     {
         try
         {
+            // Durante gravação ou atualização, nada abre por cima da tela.
+            if (_activeRecording != null)
+            {
+                _activeRecording.ShowStopControlAgain();
+                return;
+            }
+            if (_updateDialogOpen)
+            {
+                FindOpenForm<BlockUpdateForm>()?.Activate();
+                return;
+            }
+            var recordingForm = FindOpenForm<RecordingForm>();
+            if (recordingForm != null)
+            {
+                if (recordingForm.Visible) recordingForm.Activate();
+                else Notify("Gravação em andamento.");
+                return;
+            }
             // Versão nova esperando: atualizar vem antes de capturar (sem Depois).
-            if (_pendingUpdate != null && _activeRecording == null)
+            if (_pendingUpdate != null)
             {
                 OpenUpdateDialog();
                 return;
@@ -148,7 +187,25 @@ internal sealed class TrayApp : ApplicationContext
     {
         try
         {
-            if (_pendingUpdate != null && _activeRecording == null)
+            // Uma gravação por vez: ativa ou com a janela de gravação aberta, só traz pra frente.
+            if (_activeRecording != null)
+            {
+                _activeRecording.ShowStopControlAgain();
+                return;
+            }
+            var recordingForm = FindOpenForm<RecordingForm>();
+            if (recordingForm != null)
+            {
+                if (recordingForm.Visible) recordingForm.Activate();
+                else Notify("Gravação em andamento.");
+                return;
+            }
+            if (_updateDialogOpen)
+            {
+                FindOpenForm<BlockUpdateForm>()?.Activate();
+                return;
+            }
+            if (_pendingUpdate != null)
             {
                 OpenUpdateDialog();
                 return;
@@ -191,6 +248,7 @@ internal sealed class TrayApp : ApplicationContext
                     {
                         _pendingUpdate = null;
                         _notifiedTag = null;
+                        _suppressNextPendingNotify = false;
                         _updateItem.Visible = false;
                     });
                     if (manual)
@@ -258,6 +316,13 @@ internal sealed class TrayApp : ApplicationContext
         foreach (Form open in Application.OpenForms)
         {
             if (open.Visible && open is not BlockUpdateForm) return;
+        }
+        if (_suppressNextPendingNotify)
+        {
+            // Já avisou que a atualização falhou: não balonar de novo (sem loop).
+            _suppressNextPendingNotify = false;
+            _notifiedTag = _pendingUpdate.Tag;
+            return;
         }
         _notifiedTag = _pendingUpdate.Tag;
         var v = _pendingUpdate.Version;
@@ -364,7 +429,17 @@ internal sealed class TrayApp : ApplicationContext
     {
         try
         {
-            if (!File.Exists(Program.LogPath)) File.WriteAllText(Program.LogPath, Program.ReadLog() + Environment.NewLine);
+            if (File.Exists(Program.LogPath))
+            {
+                // Log antigo pode ter caminho pessoal: mascara no arquivo antes de abrir.
+                string raw = File.ReadAllText(Program.LogPath);
+                string masked = Program.MaskSensitivePaths(raw);
+                if (masked != raw) File.WriteAllText(Program.LogPath, masked);
+            }
+            else
+            {
+                File.WriteAllText(Program.LogPath, Program.ReadLog() + Environment.NewLine);
+            }
             Process.Start(new ProcessStartInfo(Program.LogPath) { UseShellExecute = true });
         }
         catch (Exception ex) { Program.LogError("Erro ao abrir log", ex); }

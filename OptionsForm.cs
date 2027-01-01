@@ -34,7 +34,12 @@ internal sealed class OptionsForm : CardForm
         AddButton("Tela inteira", PillIcon.Monitor, 226, UiTheme.BtnBg, Color.White,
             () => CaptureFlow.CaptureFull());
         AddButton("Gravar tela", PillIcon.Record, 296, UiTheme.Red, Color.White,
-            () => new RecordingForm().ShowDialog());
+            () =>
+            {
+                // Pela bandeja, para valer o bloqueio de gravação/atualização em andamento.
+                if (TrayApp.Current != null) TrayApp.Current.StartRecording();
+                else Program.LogError("Gravar tela sem bandeja ativa.");
+            });
     }
 
     private void AddButton(string text, PillIcon icon, int y, Color back, Color fore, Action action)
